@@ -15,7 +15,7 @@ urls = [
 filename = "httpd-2.4.71-261112-Win64-VS18.zip"
 sha256 = "44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc"
 license = "Apache-2.0"
-notes = "ZIP Win64 de Apache Lounge (VS18 / Visual Studio C++ 2026), build 261112 del 12 Nov 2026, no binario de la ASF. Exige el redistribuible VC++ 14.51+ (etiqueta Visual Studio 2017-2026). SHA-256 contrastado 2026-11-26 con el fichero de checksums del publicador (httpd-2.4.71-261112-Win64-VS18.zip.txt, creado el 12.11.2026). La descarga del ZIP la verifica el CI contra este hash; la firma PGP (.asc, Steffen Land) se comprueba a mano antes de fusionar. Sustituye a 2.4.70-261106: el 2026-11-26 su URL ya servía otro contenido (SHA-256 c7b7d936…) y se descartó."
+notes = "ZIP Win64 de Apache Lounge (VS18 / Visual Studio C++ 2026), build 261112 del 12 Nov 2026, no binario de la ASF. Exige el redistribuible VC++ 14.51+ (etiqueta Visual Studio 2017-2026). SHA-256 contrastado 2026-11-26 con el fichero de checksums del publicador (httpd-2.4.71-261112-Win64-VS18.zip.txt, creado el 12.11.2026). El 2026-12-03 se verificó en GitHub Actions: el ZIP descargado da este hash y la firma .asc es válida (Good signature, VALIDSIG) con la clave de Steffen Land (Apache Lounge), huella 3D49 885E ADE8 BC39 9F46 D5DD BEE8 8A78 29C1 7558, publicada en apachelounge.com desde 2013 y obtenida de keyserver.ubuntu.com. Sustituye a 2.4.70-261106: el 2026-11-26 su URL ya servía otro contenido (SHA-256 c7b7d936…) y se descartó."
 
 [[runtime]]
 component = "php"
