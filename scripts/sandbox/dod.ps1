@@ -148,7 +148,10 @@ try {
 
 # --- 2. stop ----------------------------------------------------------------
 try {
-    $errorLog = Join-Path $data 'instances\default\logs\error.log'
+    # El id de la instancia no es fijo (p. ej. mariadb-11.4): se busca el error.log.
+    $errorLog = Get-ChildItem -Path (Join-Path $data 'instances') -Recurse -Filter error.log -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $errorLog) { $errorLog = Join-Path $data 'instances\default\logs\error.log' }
     $logBefore = if (Test-Path $errorLog) { (Get-Item $errorLog).Length } else { 0 }
     $r = Invoke-Hostig @('stop') 300
     $backups = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue (Join-Path $data 'backups'))
@@ -254,6 +257,11 @@ try {
             $r = Invoke-Hostig @('stop') 300
             Write-Host "stop: código=$($r.code) salida=$($r.stdout.Trim()) $($r.stderr.Trim())"
             $procs = @(Wait-NoServerProcesses)
+            if ($procs.Count -gt 0) {
+                $supLog = Join-Path $data 'logs\hostig.log'
+                Write-Host 'hostig.log, últimas líneas:'
+                if (Test-Path $supLog) { Get-Content $supLog -Tail 40 | ForEach-Object { Write-Host "  $_" } }
+            }
             if ($stillUp -and $r.code -eq 0 -and $procs.Count -eq 0) {
                 Add-Result '4' 'cerrar la ventana' 'OK' 'tras cerrar la ventana seguía en marcha; hostig stop lo paró'
             } else {
@@ -274,6 +282,10 @@ try {
     $ignore = @($data, $Kit, $resultDir, $env:TEMP, "$env:LOCALAPPDATA\Microsoft", "$env:LOCALAPPDATA\Packages",
         "$env:ProgramData\Microsoft", "$env:ProgramData\USOPrivate", "$env:ProgramData\USOShared", "$env:ProgramData\regid.1991-06.com.microsoft",
         "$env:APPDATA\Microsoft", "$env:LOCALAPPDATA\ConnectedDevicesPlatform", "$env:USERPROFILE\NTUSER")
+    if ($Ci) {
+        # Programas preinstalados del runner que se actualizan solos.
+        $ignore += @("$env:APPDATA\Mozilla", "${env:ProgramFiles(x86)}\Google", "$env:ProgramFiles\Google", "$env:LOCALAPPDATA\Google")
+    }
     $roots = @($env:USERPROFILE, $env:ProgramData, ${env:ProgramFiles}, ${env:ProgramFiles(x86)})
     $written = foreach ($root in $roots) {
         Get-ChildItem -Path $root -Recurse -File -Force -ErrorAction SilentlyContinue |
@@ -314,9 +326,9 @@ if ($Ci) {
 }
 
 # --- Informe ----------------------------------------------------------------
-foreach ($log in @('logs\hostig.log', 'instances\default\logs\error.log')) {
-    $src = Join-Path $data $log
-    if (Test-Path $src) { Copy-Item $src (Join-Path $resultDir ((Split-Path $log -Leaf))) -ErrorAction SilentlyContinue }
+$logs = @(Join-Path $data 'logs\hostig.log') + @(Get-ChildItem -Path (Join-Path $data 'instances') -Recurse -Filter error.log -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+foreach ($src in $logs) {
+    if ($src -and (Test-Path $src)) { Copy-Item $src (Join-Path $resultDir (Split-Path $src -Leaf)) -ErrorAction SilentlyContinue }
 }
 $os = Get-CimInstance Win32_OperatingSystem
 $lines = @(
