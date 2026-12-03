@@ -1,0 +1,28 @@
+# Temporal: verifica la firma PGP del ZIP de Apache 2.4.71-261112 (ADR 0002). Se borra tras usarse.
+name: verificar-pgp-apache
+on: push
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: descargar zip, asc y txt
+        run: |
+          set -euo pipefail
+          base=https://www.apachelounge.com/download/VS18/binaries
+          f=httpd-2.4.71-261112-Win64-VS18.zip
+          for x in "$f" "$f.asc" "$f.txt"; do curl -fsSL -A "Mozilla/5.0" -o "$x" "$base/$x"; done
+          sha256sum "$f"
+          cat "$f.txt"
+      - name: clave de Steffen Land y verificación
+        run: |
+          set -euo pipefail
+          fpr=3D49885EADE8BC399F46D5DDBEE88A7829C17558
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$fpr" \
+            || gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$fpr"
+          gpg --batch --fingerprint "$fpr"
+          gpg --batch --status-fd 1 --verify httpd-2.4.71-261112-Win64-VS18.zip.asc httpd-2.4.71-261112-Win64-VS18.zip | tee status.txt
+          grep -q "VALIDSIG $fpr" status.txt
+          echo "FIRMA VALIDA de $fpr"
