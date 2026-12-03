@@ -87,6 +87,14 @@ function Get-ServerProcesses {
         Select-Object ProcessId, Name, ExecutablePath
 }
 
+# Los hijos (httpd, php-cgi) pueden tardar un momento en desaparecer tras el stop.
+function Wait-NoServerProcesses([int]$TimeoutSec = 15) {
+    $null = Wait-Until { @(Get-ServerProcesses).Count -eq 0 } $TimeoutSec
+    $left = @(Get-ServerProcesses)
+    foreach ($p in $left) { Write-Host ("  sigue vivo: {0} pid={1} {2}" -f $p.Name, $p.ProcessId, $p.ExecutablePath) }
+    return $left
+}
+
 function Test-PortListening([int]$Port) {
     [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
 }
@@ -144,7 +152,7 @@ try {
     $logBefore = if (Test-Path $errorLog) { (Get-Item $errorLog).Length } else { 0 }
     $r = Invoke-Hostig @('stop') 300
     $backups = @(Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue (Join-Path $data 'backups'))
-    $procs = @(Get-ServerProcesses)
+    $procs = @(Wait-NoServerProcesses)
     $portsFree = -not (Test-PortListening $httpPort) -and -not (Test-PortListening $dbPort)
     $logTail = ''
     if (Test-Path $errorLog) {
@@ -152,6 +160,10 @@ try {
         try { $null = $fs.Seek($logBefore, 'Begin'); $logTail = [IO.StreamReader]::new($fs).ReadToEnd() } finally { $fs.Dispose() }
     }
     $shutdownLine = $logTail -match '(?i)shutdown complete'
+    if (-not $shutdownLine) {
+        Write-Host "Log de MariaDB ($errorLog, existe=$(Test-Path $errorLog), desde el byte $logBefore), últimas líneas:"
+        if (Test-Path $errorLog) { Get-Content $errorLog -Tail 25 | ForEach-Object { Write-Host "  $_" } }
+    }
     if ($r.code -eq 0 -and $backups.Count -ge 1 -and $procs.Count -eq 0 -and $portsFree -and $shutdownLine) {
         Add-Result '2' 'hostig stop' 'OK' "copias: $($backups.Count); procesos fuera; puertos libres; línea de apagado en el log"
     } else {
@@ -240,7 +252,8 @@ try {
             $s = Get-StackStatus
             $stillUp = $s -and $s.apache.state -eq 'running' -and $s.mariadb.state -eq 'running' -and (Test-PortListening $httpPort)
             $r = Invoke-Hostig @('stop') 300
-            $procs = @(Get-ServerProcesses)
+            Write-Host "stop: código=$($r.code) salida=$($r.stdout.Trim()) $($r.stderr.Trim())"
+            $procs = @(Wait-NoServerProcesses)
             if ($stillUp -and $r.code -eq 0 -and $procs.Count -eq 0) {
                 Add-Result '4' 'cerrar la ventana' 'OK' 'tras cerrar la ventana seguía en marcha; hostig stop lo paró'
             } else {
@@ -257,7 +270,9 @@ try {
 try {
     $pathSame = ([Environment]::GetEnvironmentVariable('Path', 'Machine') -eq $pathMachineBefore) -and
         ([Environment]::GetEnvironmentVariable('Path', 'User') -eq $pathUserBefore)
+    # Ruido del propio Windows (AppRepository, Update, etiquetas de licencia).
     $ignore = @($data, $Kit, $resultDir, $env:TEMP, "$env:LOCALAPPDATA\Microsoft", "$env:LOCALAPPDATA\Packages",
+        "$env:ProgramData\Microsoft", "$env:ProgramData\USOPrivate", "$env:ProgramData\USOShared", "$env:ProgramData\regid.1991-06.com.microsoft",
         "$env:APPDATA\Microsoft", "$env:LOCALAPPDATA\ConnectedDevicesPlatform", "$env:USERPROFILE\NTUSER")
     $roots = @($env:USERPROFILE, $env:ProgramData, ${env:ProgramFiles}, ${env:ProgramFiles(x86)})
     $written = foreach ($root in $roots) {
