@@ -98,3 +98,6 @@ jobs:
       - name: check
         working-directory: apps/desktop/src-tauri
         run: cargo check
+      - name: test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test

@@ -427,6 +427,10 @@ fn puerto_http_ocupado_no_lanza_nada() {
         err.cause.contains("no se ha lanzado") || err.message.contains("ocupado"),
         "debe dejar claro que no lanzó nada: {err:?}"
     );
+    assert!(
+        err.action.contains("puerto libre propuesto"),
+        "debe proponer otro puerto (definición de hecho, punto 3): {err:?}"
+    );
     assert_eq!(stack.db.status().state, DbState::Stopped);
     assert_eq!(stack.php.status().state, PhpState::Stopped);
     assert_eq!(stack.apache.status().state, ApacheState::Stopped);
@@ -814,4 +818,50 @@ fn health_usa_usuario_dedicado_no_root() {
     );
 
     stop_stack(&stack);
+}
+
+/// stop + start en el mismo supervisor: los avisos de salida de los workers del
+/// primer ciclo no deben tomarse por caídas de los nuevos (antes se relanzaban y
+/// los workers vivos quedaban huérfanos tras el segundo stop).
+#[test]
+fn segundo_ciclo_no_deja_php_cgi_huerfanos() {
+    if skip_unless_windows() {
+        return;
+    }
+    let _guard = test_lock();
+    allow_job_for_tests();
+    let tmp = data_dir();
+    ensure_stack_runtimes(tmp.path());
+    persist_runtime_cache(tmp.path());
+
+    let http_port = hostig_ports::suggest(8080, hostig_ports::ranges::HTTP.clone()).unwrap_or(8080);
+    let db_port = free_port();
+    let stack = make_stack(tmp.path());
+    start_stack(&stack, http_port, db_port);
+    stop_stack(&stack);
+
+    start_stack(&stack, http_port, db_port);
+    // Margen para que el vigilante procese lo que hubiera en el canal.
+    thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        stack.php.crash_restart_count(),
+        0,
+        "los avisos del ciclo anterior no son caídas"
+    );
+    let pids: Vec<u32> = stack
+        .php
+        .status()
+        .workers
+        .iter()
+        .filter_map(|w| w.pid)
+        .collect();
+    assert_eq!(pids.len(), 2, "el pool debe tener sus 2 workers");
+    stop_stack(&stack);
+    thread::sleep(Duration::from_secs(1));
+    for pid in pids {
+        assert!(
+            !hostig_ipc::process_is_running(pid),
+            "php-cgi {pid} sigue vivo tras el stop"
+        );
+    }
 }

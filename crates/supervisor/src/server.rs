@@ -98,12 +98,10 @@ pub fn serve(layout: &Layout, log: &Logger, _lock: Lock) -> std::io::Result<()> 
             ));
         }
     };
-    let stack = Arc::new(StackService::new(
-        layout.data_dir.clone(),
-        Arc::clone(&db),
-        php,
-        apache,
-    ));
+    let stack = Arc::new(
+        StackService::new(layout.data_dir.clone(), Arc::clone(&db), php, apache)
+            .with_runtimes(Arc::clone(&runtimes)),
+    );
     let listener = listen(layout)?;
     log.info(
         "supervisor",

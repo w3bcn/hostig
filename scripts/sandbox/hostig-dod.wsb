@@ -1,0 +1,17 @@
+<!-- Windows Sandbox: prueba de la definición de hecho de la fase 1.
+     Descomprime el kit en C:\hostig-sandbox (o cambia HostFolder) y abre este archivo. -->
+<Configuration>
+  <Networking>Enable</Networking>
+  <VGpu>Disable</VGpu>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\hostig-sandbox</HostFolder>
+      <SandboxFolder>C:\hostig</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>cmd.exe /c start "Hostig DoD" powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File C:\hostig\dod.ps1 -Kit C:\hostig</Command>
+  </LogonCommand>
+</Configuration>

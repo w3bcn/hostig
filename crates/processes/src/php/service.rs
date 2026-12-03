@@ -106,6 +106,9 @@ struct Worker {
 
 struct WorkerExit {
     id: String,
+    /// PID del proceso que salió: un aviso de un worker anterior con el mismo
+    /// id (de un stop ya terminado) no debe tocar al worker vivo actual.
+    pid: u32,
     port: u16,
     index: usize,
     /// `Some(code)` tras `Child::wait`; `None` interior si el SO no dio código.
@@ -471,6 +474,7 @@ impl PhpService {
             };
             let _ = exit_tx.send(WorkerExit {
                 id: wait_id,
+                pid,
                 port: wait_port,
                 index: wait_index,
                 code,
@@ -551,16 +555,16 @@ impl PhpService {
             // Descarta salidas de un stop ordenado (PID ya limpiado).
             {
                 let mut inner = self.inner.lock().expect("php inner");
-                let still = inner
+                // Solo cuenta si es el PID registrado ahora: tras stop + start quedan
+                // en el canal avisos de los workers anteriores con el mismo id.
+                let Some(slot) = inner
                     .workers
-                    .iter()
-                    .any(|w| w.id == death.id && w.pid.is_some());
-                if !still {
+                    .iter_mut()
+                    .find(|w| w.id == death.id && w.pid == Some(death.pid))
+                else {
                     continue;
-                }
-                if let Some(slot) = inner.workers.iter_mut().find(|w| w.id == death.id) {
-                    slot.pid = None;
-                }
+                };
+                slot.pid = None;
             }
             if let Err(error) = self.handle_worker_exit(death) {
                 let mut inner = self.inner.lock().expect("php inner");
@@ -604,6 +608,11 @@ impl PhpService {
             drop(inner);
             thread::sleep(Duration::from_secs(delay));
         }
+        // Un stop pudo llegar durante la espera: no relanzar un worker que ya
+        // nadie va a parar (quedaría php-cgi huérfano tras hostig stop).
+        if self.inner.lock().expect("php inner").stop_requested {
+            return Ok(());
+        }
 
         let settings = self.settings();
         let (pool_id, version, pool_len) = {
@@ -633,6 +642,14 @@ impl PhpService {
         let deadline = Instant::now() + settings.start_total();
         wait_port_ready(worker.port, worker.pid, deadline)?;
         let mut inner = self.inner.lock().expect("php inner");
+        if inner.stop_requested {
+            // El stop ya se llevó la lista de workers: este se para aquí mismo.
+            drop(inner);
+            let mut worker = worker;
+            let _ = stop_child(&mut worker);
+            let _ = ProcessRecord::remove(&self.data_dir, &worker.id);
+            return Ok(());
+        }
         if let Some(slot) = inner.workers.iter_mut().find(|w| w.id == death.id) {
             *slot = worker;
         } else {
