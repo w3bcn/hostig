@@ -70,6 +70,8 @@ pub struct StackService {
     inner: Mutex<Inner>,
     /// Apagado del sistema en curso: no se aceptan arranques nuevos (ADR 0011).
     closing: AtomicBool,
+    /// Si está, `start` descarga y verifica lo que falte (definición de hecho, punto 1).
+    runtimes: Option<Arc<hostig_runtimes::RuntimeService>>,
 }
 
 /// Tope duro de la parada rápida por apagado del sistema (ADR 0011).
@@ -121,7 +123,52 @@ impl StackService {
                 jobs: std::collections::HashMap::new(),
             }),
             closing: AtomicBool::new(false),
+            runtimes: None,
         }
+    }
+
+    /// Con el gestor de runtimes, `start` instala antes lo que falte del catálogo.
+    pub fn with_runtimes(mut self, runtimes: Arc<hostig_runtimes::RuntimeService>) -> Self {
+        self.runtimes = Some(runtimes);
+        self
+    }
+
+    /// Descarga y verifica (hash del catálogo, ADR 0002) los runtimes del stack que
+    /// no estén instalados. Solo entradas del catálogo para este sistema: en los
+    /// demás, cada servicio informa de lo que falta.
+    fn ensure_runtimes(&self, db_version: &str) -> Result<()> {
+        let Some(runtimes) = &self.runtimes else {
+            return Ok(());
+        };
+        let wanted = [
+            ("mariadb", db_version),
+            ("php", crate::php::DEFAULT_PHP_VERSION),
+            ("apache", crate::apache::DEFAULT_APACHE_VERSION),
+        ];
+        for (component, version) in wanted {
+            let Some(entry) = runtimes
+                .catalog()
+                .for_host()
+                .into_iter()
+                .find(|entry| entry.component == component && entry.version == version)
+            else {
+                continue;
+            };
+            let installed = hostig_runtimes::runtime_dir(&self.data_dir, entry)
+                .join(hostig_runtimes::MANIFEST_NAME)
+                .is_file();
+            if installed {
+                continue;
+            }
+            runtimes.install_entry_blocking(entry).map_err(|error| {
+                ProcessError::new(
+                    format!("no se pudo instalar {component}@{version}"),
+                    format!("{}: {}", error.message, error.cause),
+                    error.action,
+                )
+            })?;
+        }
+        Ok(())
     }
 
     /// Marca el apagado del sistema: a partir de aquí `start_async` falla.
@@ -323,12 +370,16 @@ impl StackService {
     }
 
     fn run_start(&self, request: StackStartRequest) -> Result<()> {
+        let db_version = request
+            .db_version
+            .unwrap_or_else(|| DEFAULT_MARIADB_VERSION.into());
+        // 0. Lo que falte del catálogo, descargado y verificado.
+        self.ensure_runtimes(&db_version)?;
+
         // 1. MariaDB
         let db_job = self.db.start_async(DbStartRequest {
             id: DEFAULT_INSTANCE_ID.into(),
-            version: request
-                .db_version
-                .unwrap_or_else(|| DEFAULT_MARIADB_VERSION.into()),
+            version: db_version,
             port: request.db_port.unwrap_or(DB_DEFAULT_PORT),
         })?;
         wait_db_job(&self.db, &db_job.job_id, Duration::from_secs(60 * 5))?;
@@ -483,6 +534,16 @@ fn http_busy_before_start(port: u16, state: &hostig_ports::PortState) -> Process
             ("ocupado, dueño no visible".into(), "usa otro puerto".into())
         }
         hostig_ports::PortState::Libre => unreachable!(),
+    };
+    // Propuesta de otro puerto libre del rango HTTP (ADR 0004). No se mata al ocupante.
+    let alternative = hostig_ports::suggest(port, hostig_ports::ranges::HTTP.clone())
+        .ok()
+        .filter(|candidate| *candidate != port);
+    let action = match alternative {
+        Some(candidate) => {
+            format!("{action}; puerto libre propuesto: {candidate} (hostig start --http-port {candidate})")
+        }
+        None => format!("{action}; no queda ningún puerto libre en 8080-8099"),
     };
     ProcessError::new(
         "puerto HTTP ocupado",

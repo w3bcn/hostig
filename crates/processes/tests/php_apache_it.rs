@@ -427,6 +427,10 @@ fn puerto_http_ocupado_no_lanza_nada() {
         err.cause.contains("no se ha lanzado") || err.message.contains("ocupado"),
         "debe dejar claro que no lanzó nada: {err:?}"
     );
+    assert!(
+        err.action.contains("puerto libre propuesto"),
+        "debe proponer otro puerto (definición de hecho, punto 3): {err:?}"
+    );
     assert_eq!(stack.db.status().state, DbState::Stopped);
     assert_eq!(stack.php.status().state, PhpState::Stopped);
     assert_eq!(stack.apache.status().state, ApacheState::Stopped);

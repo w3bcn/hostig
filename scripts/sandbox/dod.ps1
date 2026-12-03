@@ -171,7 +171,7 @@ try {
         $procs = @(Get-ServerProcesses)
         $text = "$($r.stdout) $($r.stderr)"
         $namesOccupant = $text -match '(?i)powershell|pwsh' -or $text -match "$PID"
-        $suggests = $text -match '80(8[1-9]|9\d)'
+        $suggests = $text -match 'propuesto: 80[89]\d'
         if ($r.code -ne 0 -and $procs.Count -eq 0 -and $namesOccupant -and $suggests) {
             Add-Result '3' 'puerto ocupado' 'OK' "no lanza nada; nombra al ocupante y propone otro puerto"
         } elseif ($r.code -ne 0 -and $procs.Count -eq 0) {
@@ -226,7 +226,11 @@ try {
             }
             Write-Host 'No se pudo pulsar Arrancar automáticamente. Púlsalo en la ventana de Hostig; se espera hasta 10 minutos.' -ForegroundColor Yellow
         }
-        $up = Wait-Until { $s = Get-StackStatus; $s -and $s.apache.state -eq 'running' -and $s.mariadb.state -eq 'running' } 600
+        $up = Wait-Until {
+            $s = Get-StackStatus
+            if ($s -and ($s.apache.state -eq 'failed' -or $s.php.state -eq 'failed' -or $s.mariadb.state -eq 'failed')) { throw "el arranque desde la ventana falló: $($s | ConvertTo-Json -Compress -Depth 4)" }
+            $s -and $s.apache.state -eq 'running' -and $s.mariadb.state -eq 'running'
+        } 600
         if (-not $up) {
             Add-Result '4' 'cerrar la ventana' 'FALLO' 'el stack no llegó a arrancar desde la ventana'
         } else {
@@ -264,6 +268,10 @@ try {
     }
     $written = @($written)
     $written | Set-Content -Encoding utf8 (Join-Path $resultDir 'escrituras-fuera-de-datos.txt')
+    if ($written.Count -gt 0) {
+        Write-Host 'Escrituras fuera de la carpeta de datos (primeras 80):'
+        $written | Select-Object -First 80 | ForEach-Object { Write-Host "  $_" }
+    }
     $adminNote = if ($isAdmin) { 'la sesión es de administrador (en Sandbox lo es por defecto): no prueba por sí sola que no haga falta' } else { 'sesión sin administrador' }
     if (-not $pathSame) {
         Add-Result '5' 'sin PATH ni escrituras fuera' 'FALLO' 'el PATH cambió'
