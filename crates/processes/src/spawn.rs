@@ -19,6 +19,10 @@ pub struct SpawnSpec {
     pub version: String,
     /// Variables de entorno adicionales (tras `env_clear` y el PATH controlado).
     pub env: Vec<(String, String)>,
+    /// Si está, la salida de error del proceso va a este archivo (se trunca en
+    /// cada arranque). Sirve para los errores que ocurren antes de que el
+    /// servidor abra su propio log, como uno de sintaxis en la configuración.
+    pub stderr_log: Option<PathBuf>,
 }
 
 /// Proceso vivo con metadatos para el registro.
@@ -43,7 +47,17 @@ pub fn spawn_server(spec: &SpawnSpec) -> Result<SpawnedProcess> {
     command.args(&spec.args);
     command.stdin(Stdio::null());
     command.stdout(Stdio::null());
-    command.stderr(Stdio::null());
+    match &spec.stderr_log {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            command.stderr(Stdio::from(std::fs::File::create(path)?));
+        }
+        None => {
+            command.stderr(Stdio::null());
+        }
+    }
     command.env_clear();
     apply_controlled_env(&mut command, &spec.path_dirs);
     for (key, value) in &spec.env {
