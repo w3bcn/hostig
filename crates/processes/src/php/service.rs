@@ -97,6 +97,13 @@ impl Default for PhpStartRequest {
     }
 }
 
+/// Separación mínima, en peticiones, entre los límites de reciclado de dos
+/// workers. Mientras un php-cgi se recicla, el supervisor tarda unos milisegundos
+/// en tener listo el relevo, y en ese rato el resto del pool atiende todo. Con
+/// peticiones seguidas y rápidas (Linux), una separación de pocas peticiones
+/// dejaba a todos los workers reciclando a la vez: 503.
+const MIN_RECYCLE_STAGGER: u32 = 50;
+
 struct Worker {
     id: String,
     port: u16,
@@ -344,11 +351,12 @@ impl PhpService {
     }
 
     fn run_start(&self, request: &PhpStartRequest) -> Result<()> {
-        if !cfg!(windows) {
+        // Windows (fase 1) y Linux (fase 1b, mismo pool php-cgi: enmienda del ADR 0005).
+        if cfg!(target_os = "macos") {
             return Err(ProcessError::new(
-                "PHP pool solo en Windows en la fase 1",
-                "Linux/macOS usan php-fpm en la fase 1b/1c",
-                "espera la fase 1b o ejecuta en Windows",
+                "PHP aún no disponible en macOS",
+                "macOS llega con la fase 1c",
+                "usa Windows o Linux",
             ));
         }
         self.run_start_impl(request)
@@ -391,7 +399,7 @@ impl PhpService {
 
         // Desfase de cupo por miembro para que no reciclén a la vez (ADR 0005: el
         // balancer sigue sirviendo con los demás mientras uno se sustituye).
-        let stagger = (max_requests / pool_size.max(1)).max(5);
+        let stagger = (max_requests / pool_size.max(1)).max(MIN_RECYCLE_STAGGER);
         let mut workers = Vec::new();
         for (index, port) in ports.iter().copied().enumerate() {
             let worker_max = max_requests.saturating_add(index as u32 * stagger);
@@ -457,7 +465,14 @@ impl PhpService {
             current_dir: Some(php_root.to_path_buf()),
             port,
             version: version.to_string(),
-            env: vec![("PHP_FCGI_MAX_REQUESTS".into(), max_requests.to_string())],
+            env: worker_env(max_requests),
+            // Errores de arranque (puerto, php.ini) antes de que PHP abra su log.
+            stderr_log: Some(
+                paths
+                    .root
+                    .join("logs")
+                    .join(format!("{member_id}.stderr.log")),
+            ),
         };
         let spawned = spawn_server(&spec)?;
         let pid = spawned.record.pid;
@@ -496,6 +511,11 @@ impl PhpService {
         for worker in &mut workers {
             let _ = stop_child(worker);
             let _ = ProcessRecord::remove(&self.data_dir, &worker.id);
+        }
+        // Un worker cuyo maestro murió (relevo pendiente) puede haber dejado su
+        // hijo escuchando en el puerto: también se para.
+        for worker in &workers {
+            self.clean_orphan(worker.port);
         }
         let deadline = Instant::now() + Duration::from_secs(15);
         for worker in &workers {
@@ -576,8 +596,19 @@ impl PhpService {
         }
     }
 
+    /// Hijo php-cgi que quedó huérfano en el puerto de un maestro muerto (Unix).
+    fn clean_orphan(&self, port: u16) {
+        let version = self.inner.lock().expect("php inner").status.version.clone();
+        if let Ok((php_cgi, _)) = resolve_php_cgi(&self.data_dir, &self.catalog, &version) {
+            free_port_from_orphan(port, &php_cgi);
+        }
+    }
+
     fn handle_worker_exit(self: &Arc<Self>, death: WorkerExit) -> Result<()> {
         let _ = ProcessRecord::remove(&self.data_dir, &death.id);
+        // Antes del backoff: si llega un stop durante la espera, el puerto ya
+        // no tiene a nadie escuchando.
+        self.clean_orphan(death.port);
         let recycle = matches!(death.code, Some(Some(0)));
         if !recycle {
             let mut inner = self.inner.lock().expect("php inner");
@@ -625,7 +656,7 @@ impl PhpService {
         };
         let (php_cgi, php_root) = resolve_php_cgi(&self.data_dir, &self.catalog, &version)?;
         let paths = PhpPaths::new(&self.data_dir, &pool_id);
-        let stagger = (settings.fcgi_max_requests / pool_len).max(5);
+        let stagger = (settings.fcgi_max_requests / pool_len).max(MIN_RECYCLE_STAGGER);
         let worker_max = settings
             .fcgi_max_requests
             .saturating_add(death.index as u32 * stagger);
@@ -675,13 +706,95 @@ fn refresh_worker_status(inner: &mut Inner) {
 
 fn stop_child(worker: &mut Worker) -> Result<()> {
     if let Some(pid) = worker.pid.take() {
-        let _ = crate::os::terminate_process(pid);
+        stop_worker_process(pid);
     }
     Ok(())
 }
 
+/// Entorno de cada worker.
+///
+/// Windows: `php-cgi.exe -b` atiende una petición cada vez y sale con código 0
+/// al llegar a `PHP_FCGI_MAX_REQUESTS`; el supervisor lanza el relevo (ADR 0005).
+///
+/// Linux y macOS: `PHP_FCGI_CHILDREN=1`. El proceso lanzado es un maestro que
+/// mantiene abierto el puerto y relanza él mismo a su único hijo al llegar al
+/// cupo. Así el reciclado no deja el puerto cerrado ni un instante. Sin esto,
+/// con peticiones seguidas, dos workers podían reciclar a la vez: 503. Para el
+/// supervisor nada cambia: un worker es un proceso, y si muere es una caída.
+fn worker_env(max_requests: u32) -> Vec<(String, String)> {
+    let mut env = vec![("PHP_FCGI_MAX_REQUESTS".into(), max_requests.to_string())];
+    if cfg!(unix) {
+        env.push(("PHP_FCGI_CHILDREN".into(), "1".into()));
+    }
+    env
+}
+
+/// Para un worker. En Unix, `SIGTERM` al maestro, que para a su hijo; si no
+/// sale a tiempo, `SIGKILL` al maestro y a sus hijos. En Windows,
+/// `TerminateProcess` del PID registrado.
+#[cfg(unix)]
+fn stop_worker_process(pid: u32) {
+    let children = crate::os::child_pids(pid);
+    let _ = nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let master_alive = hostig_ipc::process_is_running(pid);
+        let kids_alive = children.iter().any(|&c| hostig_ipc::process_is_running(c));
+        if !master_alive && !kids_alive {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = crate::os::terminate_process(pid);
+    for child in children {
+        if hostig_ipc::process_is_running(child) {
+            let _ = crate::os::terminate_process(child);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_worker_process(pid: u32) {
+    let _ = crate::os::terminate_process(pid);
+}
+
+/// Si un maestro php-cgi murió de golpe, su hijo puede seguir vivo con el puerto
+/// del worker. Solo se para si el ocupante es el mismo ejecutable php-cgi de este
+/// runtime; cualquier otro proceso se respeta y el relanzamiento informará.
+fn free_port_from_orphan(port: u16, php_cgi: &Path) {
+    if !cfg!(unix) {
+        return;
+    }
+    let Ok(hostig_ports::PortState::Ocupado {
+        pid,
+        path: Some(path),
+        ..
+    }) = hostig_ports::check(port, None)
+    else {
+        return;
+    };
+    let same = std::fs::canonicalize(&path).ok() == std::fs::canonicalize(php_cgi).ok();
+    if same {
+        let _ = crate::os::terminate_process(pid);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while hostig_ipc::process_is_running(pid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
 fn wait_port_ready(port: u16, pid: Option<u32>, deadline: Instant) -> Result<()> {
     while Instant::now() < deadline {
+        // Primero el puerto: un relevo puede empezar a atender (Apache ya le manda
+        // peticiones) y, con un cupo pequeño, reciclarse antes de la siguiente
+        // comprobación. Si llegó a escuchar, el arranque fue bueno; su salida la
+        // trata el vigilante como cualquier otro reciclado.
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return Ok(());
+        }
         if let Some(pid) = pid {
             if !hostig_ipc::process_is_running(pid) {
                 return Err(ProcessError::new(
@@ -693,10 +806,7 @@ fn wait_port_ready(port: u16, pid: Option<u32>, deadline: Instant) -> Result<()>
                 ));
             }
         }
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(10));
     }
     Err(ProcessError::new(
         "PHP no quedó listo",

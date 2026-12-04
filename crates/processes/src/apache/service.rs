@@ -349,11 +349,12 @@ impl ApacheService {
     }
 
     fn run_start(&self, request: &ApacheStartRequest) -> Result<u32> {
-        if !cfg!(windows) {
+        // Windows (fase 1) y Linux (fase 1b, build del CI desde el fuente de la ASF).
+        if cfg!(target_os = "macos") {
             return Err(ProcessError::new(
-                "Apache solo en Windows en la fase 1",
-                "Linux/macOS compilan httpd en la fase 1b/1c",
-                "espera la fase 1b o ejecuta en Windows",
+                "Apache aún no disponible en macOS",
+                "macOS llega con la fase 1c",
+                "usa Windows o Linux",
             ));
         }
         self.run_start_impl(request)
@@ -387,20 +388,27 @@ impl ApacheService {
             },
         )?;
 
+        let mut args = vec![
+            "-f".into(),
+            paths.httpd_conf.display().to_string(),
+            "-d".into(),
+            server_root.display().to_string(),
+        ];
+        // En Unix httpd se demoniza por defecto (fork y el padre sale): el
+        // supervisor necesita que el proceso que lanza sea el padre de Apache.
+        if cfg!(unix) {
+            args.push("-DFOREGROUND".into());
+        }
         let spec = SpawnSpec {
             id: request.id.clone(),
             exe: httpd.clone(),
-            args: vec![
-                "-f".into(),
-                paths.httpd_conf.display().to_string(),
-                "-d".into(),
-                server_root.display().to_string(),
-            ],
+            args,
             path_dirs: vec![server_root.join("bin"), server_root.clone()],
             current_dir: Some(server_root.clone()),
             port,
             version: request.version.clone(),
             env: vec![],
+            stderr_log: Some(paths.root.join("logs").join("startup.log")),
         };
         let spawned = spawn_server(&spec)?;
         let pid = spawned.record.pid;
@@ -414,6 +422,18 @@ impl ApacheService {
         let deadline = Instant::now() + settings.start_total();
         wait_health_or_death(&self.data_dir, &request.id, port, pid, deadline, || {
             self.poll_child_exited(pid)
+        })
+        .map_err(|mut error| {
+            // Lo último de la salida de error y del error log: la causa real
+            // (p. ej. una directiva que este build no entiende) suele estar ahí.
+            let tail = log_tail(&paths.root.join("logs").join("startup.log"), 3)
+                .into_iter()
+                .chain(log_tail(&paths.error_log, 3))
+                .collect::<Vec<_>>();
+            if !tail.is_empty() {
+                error.cause = format!("{} | {}", error.cause, tail.join(" | "));
+            }
+            error
         })?;
         Ok(pid)
     }
@@ -593,6 +613,15 @@ impl ApacheService {
         }
         Ok(())
     }
+}
+
+fn log_tail(path: &Path, lines: usize) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    all[all.len().saturating_sub(lines)..]
+        .iter()
+        .map(|l| l.trim().to_string())
+        .collect()
 }
 
 fn wait_health_or_death(

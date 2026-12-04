@@ -16,13 +16,12 @@ use hostig_processes::php::{PhpSettings, PhpState, DEFAULT_PHP_VERSION};
 use hostig_processes::{StackService, StackStartRequest, ALLOW_JOB_WITHOUT_BREAKAWAY_ENV};
 use hostig_runtimes::{runtime_dir, Catalog, RuntimeService, MANIFEST_NAME};
 
+/// Windows (fase 1) y Linux x64 (fase 1b). macOS espera a la fase 1c.
 fn skip_unless_windows() -> bool {
-    if cfg!(windows) {
+    if cfg!(windows) || cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return false;
     }
-    eprintln!(
-        "omitido: integración PHP/Apache solo en Windows hasta la fase 1b (Linux) / 1c (macOS)"
-    );
+    eprintln!("omitido: integración PHP/Apache en macOS llega con la fase 1c");
     true
 }
 
@@ -381,6 +380,7 @@ fn muerte_php_cgi_reinicia_y_apache_sigue() {
     assert!(workers.len() >= 2);
     let victim_id = workers[0].id.clone();
     let victim = workers[0].pid.expect("pid");
+    let worker_ports: Vec<u16> = workers.iter().map(|w| w.port).collect();
     hostig_processes::emergency_kill(tmp.path(), &victim_id, victim).expect("matar worker");
 
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -400,6 +400,15 @@ fn muerte_php_cgi_reinicia_y_apache_sigue() {
     assert_eq!(stack.php.status().state, PhpState::Running);
 
     stop_stack(&stack);
+    // En Unix el worker es un maestro con un hijo: si el maestro muere de golpe,
+    // el hijo no puede quedarse con el puerto tras el stop.
+    thread::sleep(Duration::from_millis(500));
+    for port in worker_ports {
+        assert!(
+            matches!(check_port(port, None), Ok(PortState::Libre)),
+            "el puerto {port} del pool debe quedar libre tras el stop"
+        );
+    }
 }
 
 #[test]
@@ -447,7 +456,7 @@ fn puerto_http_ocupado_no_lanza_nada() {
 
 #[test]
 fn apagado_apache_usa_evento_mpm_winnt() {
-    if skip_unless_windows() {
+    if !cfg!(windows) {
         return;
     }
     assert_eq!(

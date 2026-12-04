@@ -82,17 +82,27 @@ pub fn httpd_in(bin: &Path) -> Option<PathBuf> {
     None
 }
 
-/// En Linux y macOS: `mod_unixd` (en Windows no existe) y el directorio de
-/// ejecución (mutex, sockets) dentro de la carpeta de Apache: el build
-/// reubicable no trae `logs/` y no se escribe en el runtime. En Windows el
-/// texto no cambia.
+/// En Linux y macOS: `mod_unixd` (en Windows no existe), el directorio de
+/// ejecución (mutex, sockets) dentro de la carpeta de Apache (el build
+/// reubicable no trae `logs/` y no se escribe en el runtime) y el MPM event con
+/// un solo proceso hijo. Con varios hijos cada uno tendría su propio estado del
+/// balanceador y, mientras un php-cgi se recicla, otro hijo podría dar 503.
+/// En Windows el texto no cambia.
 #[cfg(unix)]
 fn unix_additions(paths: &ApachePaths, conf: String) -> String {
     let run = path_conf(&paths.root.join("run"));
     let block = format!(
         "LoadModule unixd_module modules/mod_unixd.so\n\
          DefaultRuntimeDir \"{run}\"\n\
-         Mutex file:\"{run}\" default\n\n\
+         Mutex \"file:{run}\" default\n\
+         # Un solo proceso hijo con hilos, como mpm_winnt en Windows: el estado del\n\
+         # balanceador (miembro php-cgi reciclándose) lo comparten todas las peticiones.\n\
+         StartServers 1\n\
+         ServerLimit 1\n\
+         ThreadsPerChild 64\n\
+         MaxRequestWorkers 64\n\
+         MinSpareThreads 16\n\
+         MaxSpareThreads 64\n\n\
          TypesConfig "
     );
     conf.replacen("TypesConfig ", &block, 1)

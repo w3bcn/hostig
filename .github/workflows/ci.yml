@@ -31,29 +31,44 @@ jobs:
         with:
           path: ${{ runner.temp }}/hostig-mariadb-it-cache
           key: mariadb-it-${{ hashFiles('catalog/runtimes.toml') }}-11.4.13-${{ runner.os }}
-      - name: Cache stack runtimes (Windows IT PHP/Apache)
-        if: runner.os == 'Windows'
+      - name: Cache stack runtimes (IT PHP/Apache en Windows y Linux)
+        if: runner.os != 'macOS'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/hostig-stack-it-cache
-          key: stack-it-${{ hashFiles('catalog/runtimes.toml') }}-php-8.4.27-apache-2.4.71
-      - name: MariaDB en la caché (Linux, una sola descarga para todos los IT)
+          key: stack-it-${{ hashFiles('catalog/runtimes.toml') }}-${{ runner.os }}
+      - name: Runtimes en las cachés (Linux, una sola descarga para todos los IT)
         if: runner.os == 'Linux'
         env:
-          HOSTIG_DATA_DIR: ${{ runner.temp }}/hostig-mariadb-it-cache
+          DB_CACHE: ${{ runner.temp }}/hostig-mariadb-it-cache
+          STACK_CACHE: ${{ runner.temp }}/hostig-stack-it-cache
         run: |
-          manifest="$HOSTIG_DATA_DIR/runtimes/mariadb/11.4.13-linux-x86_64/hostig-install-manifest.json"
-          if [ ! -f "$manifest" ]; then
-            cargo build -q -p hostig --bins
-            ./target/debug/hostig supervisor start
+          set -euo pipefail
+          db_dir=runtimes/mariadb/11.4.13-linux-x86_64
+          cargo build -q -p hostig --bins
+          install_into() {
             # archive.mariadb.org responde 503 a ratos: reintentos con espera.
-            for i in 1 2 3 4; do
-              ./target/debug/hostig runtimes install mariadb@11.4.13 && break
-              sleep $((i * 30))
+            local data="$1"; shift
+            export HOSTIG_DATA_DIR="$data"
+            ./target/debug/hostig supervisor start >/dev/null
+            for spec in "$@"; do
+              for i in 1 2 3 4; do
+                ./target/debug/hostig runtimes install "$spec" && break
+                [ "$i" = 4 ] && exit 1
+                sleep $((i * 30))
+              done
             done
             ./target/debug/hostig supervisor stop || true
+          }
+          if [ ! -f "$DB_CACHE/$db_dir/hostig-install-manifest.json" ]; then
+            install_into "$DB_CACHE" mariadb@11.4.13
           fi
-          test -f "$manifest"
+          # La caché del stack reutiliza la MariaDB ya descargada.
+          if [ ! -f "$STACK_CACHE/$db_dir/hostig-install-manifest.json" ]; then
+            mkdir -p "$STACK_CACHE/runtimes/mariadb"
+            cp -a "$DB_CACHE/$db_dir" "$STACK_CACHE/runtimes/mariadb/"
+          fi
+          install_into "$STACK_CACHE" php@8.4.28 apache@2.4.71
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy

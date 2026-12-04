@@ -517,6 +517,7 @@ impl DbService {
             port: request.port,
             version: request.version.clone(),
             env: vec![],
+            stderr_log: None,
         };
         let spawned = spawn_server(&spec)?;
         let pid = spawned.record.pid;
