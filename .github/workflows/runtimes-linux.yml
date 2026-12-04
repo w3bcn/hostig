@@ -35,6 +35,14 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  php:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: compilar PHP
+        run: runtimes/linux/php/build.sh "$RUNNER_TEMP/php-work" "$GITHUB_WORKSPACE/out"
+
   publicar:
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [apache]
