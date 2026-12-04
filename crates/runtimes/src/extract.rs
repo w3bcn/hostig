@@ -422,6 +422,20 @@ mod tar_tests {
         b.append_link(&mut header, name, to).unwrap();
     }
 
+    #[test]
+    fn extrae_archivos_regulares_en_cualquier_sistema() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg = tmp.path().join("p.tar.gz");
+        build_tar_gz(&pkg, |b| {
+            add_file(b, "top/bin/tool", b"bin", 0o755);
+            add_file(b, "top/share/a.txt", b"a", 0o644);
+        });
+        let dest = tmp.path().join("out");
+        let files = extract_archive(&pkg, "p.tar.gz", &dest, &[]).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(fs::read(dest.join("top/share/a.txt")).unwrap(), b"a");
+    }
+
     // Los paquetes tar con enlaces son solo de Linux y macOS.
     #[cfg(unix)]
     #[test]
