@@ -1,0 +1,40 @@
+# Temporal: sondeo del bintar de MariaDB 11.4.13 para Linux (fase 1b). Se borra tras usarse.
+name: sondeo-mariadb-linux
+on: push
+permissions:
+  contents: read
+jobs:
+  sondeo:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: listado
+        run: |
+          set -euo pipefail
+          base=https://archive.mariadb.org/mariadb-11.4.13
+          curl -fsSL "$base/" | grep -o 'href="[^"]*"' | head -60
+          for d in bintar-linux-systemd-x86_64 bintar-linux-x86_64; do
+            echo "== $d"; curl -fsSL "$base/$d/" | grep -o 'href="[^"]*"' || true
+          done
+      - name: descarga, hash y firma
+        run: |
+          set -euo pipefail
+          base=https://archive.mariadb.org/mariadb-11.4.13/bintar-linux-systemd-x86_64
+          f=mariadb-11.4.13-linux-systemd-x86_64.tar.gz
+          curl -fsSLO "$base/$f"
+          curl -fsSLO "$base/sha256sums.txt" || true
+          curl -fsSLO "$base/$f.asc" || curl -fsSLO "$base/$f.sig" || true
+          ls -la
+          sha256sum "$f"
+          grep "$f" sha256sums.txt || cat sha256sums.txt || true
+          export GNUPGHOME=$(mktemp -d)
+          fpr=177F4010FE56CA3336300305F1656F24C74CD1D8
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$fpr"
+          gpg --batch --fingerprint "$fpr"
+          for s in "$f.asc" "$f.sig"; do [ -f "$s" ] && gpg --batch --status-fd 1 --verify "$s" "$f" | tee st.txt && grep "VALIDSIG $fpr" st.txt && echo "FIRMA VALIDA"; done
+          gpg --batch --status-fd 1 --verify sha256sums.txt.asc sha256sums.txt 2>/dev/null || true
+          mkdir x && tar -xzf "$f" -C x
+          top=$(ls x); echo "raiz: $top"
+          ls x/$top x/$top/bin | head -80; ls x/$top/scripts
+          ldd x/$top/bin/mariadbd
+          du -sh x/$top "$f"
+          find x/$top -type l | head -20
