@@ -1,5 +1,5 @@
 //! Integración de volcados MariaDB (bloque 5 / ADR 0007).
-//! En Linux/macOS se saltan con mensaje claro hasta las fases 1b/1c.
+//! Windows y Linux x64; macOS se salta hasta la fase 1c.
 
 use std::fs;
 use std::net::TcpListener;
@@ -17,13 +17,12 @@ use hostig_processes::mariadb::{
 use hostig_processes::ALLOW_JOB_WITHOUT_BREAKAWAY_ENV;
 use hostig_runtimes::{runtime_dir, Catalog, RuntimeService, MANIFEST_NAME};
 
+/// Windows (fase 1) y Linux x64 (fase 1b). macOS espera a la fase 1c.
 fn skip_unless_windows() -> bool {
-    if cfg!(windows) {
+    if cfg!(windows) || cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return false;
     }
-    eprintln!(
-        "omitido: integración de copias MariaDB solo en Windows hasta las fases 1b (Linux) y 1c (macOS)"
-    );
+    eprintln!("omitido: integración MariaDB en macOS llega con la fase 1c");
     true
 }
 
@@ -65,6 +64,14 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
+        // Los runtimes de Linux traen enlaces simbólicos relativos: se copian como enlaces.
+        #[cfg(unix)]
+        if entry.file_type()?.is_symlink() {
+            if std::fs::symlink_metadata(&to).is_err() {
+                std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
+            }
+            continue;
+        }
         if from.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if !to.is_file() {
@@ -280,9 +287,15 @@ fn deny_write(dir: &Path) {
     assert!(status.success(), "icacls deny falló");
 }
 
+/// En Unix los permisos no frenan a root (el contenedor de desarrollo lo es):
+/// se pone un archivo donde debía ir la carpeta y la escritura falla igual.
 #[cfg(not(windows))]
 fn deny_write(dir: &Path) {
-    let _ = dir;
+    let _ = fs::remove_dir_all(dir);
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).expect("mkdir backups");
+    }
+    fs::write(dir, b"no es una carpeta").expect("bloquear backups");
 }
 
 #[cfg(windows)]
@@ -297,7 +310,8 @@ fn allow_write(dir: &Path) {
 
 #[cfg(not(windows))]
 fn allow_write(dir: &Path) {
-    let _ = dir;
+    let _ = fs::remove_file(dir);
+    fs::create_dir_all(dir).expect("mkdir backups");
 }
 
 #[test]

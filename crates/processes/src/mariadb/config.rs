@@ -41,6 +41,21 @@ impl InstancePaths {
         }
     }
 
+    /// Socket Unix de la instancia. `sun_path` admite ~107 bytes: si la ruta
+    /// dentro de la instancia es más larga, se usa el directorio temporal con un
+    /// nombre derivado de la ruta (único por carpeta de datos).
+    #[cfg(unix)]
+    pub fn socket_path(&self) -> PathBuf {
+        let local = self.root.join("mysqld.sock");
+        if local.as_os_str().len() < 100 {
+            return local;
+        }
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(self.root.to_string_lossy().as_bytes());
+        let short = hex::encode(&digest[..6]);
+        std::env::temp_dir().join(format!("hostig-{short}.sock"))
+    }
+
     pub fn ensure_dirs(&self) -> Result<()> {
         fs::create_dir_all(&self.root)?;
         fs::create_dir_all(self.root.join("logs"))?;
@@ -60,7 +75,30 @@ pub fn generate_my_ini(paths: &InstancePaths, basedir: &Path, port: u16) -> Resu
         .replace("{{BASEDIR}}", &path_ini(basedir))
         .replace("{{ERROR_LOG}}", &path_ini(paths.error_log.as_path()))
         .replace("{{PID_FILE}}", &path_ini(paths.pid_file.as_path()));
-    Ok(text)
+    Ok(unix_additions(paths, text))
+}
+
+/// En Linux y macOS: socket propio de la instancia (el que trae compilado el
+/// binario, `/tmp/mysql.sock`, chocaría con otro MariaDB del sistema) y, si
+/// Hostig corre como root, `user=root` (mariadbd se niega a arrancar sin él).
+/// En Windows el texto no cambia.
+#[cfg(unix)]
+fn unix_additions(paths: &InstancePaths, text: String) -> String {
+    let socket = path_ini(&paths.socket_path());
+    let mut mysqld = format!("[mysqld]\nsocket={socket}\n");
+    if nix::unistd::geteuid().is_root() {
+        mysqld.push_str("user=root\n");
+    }
+    text.replacen("[mysqld]\n", &mysqld, 1).replacen(
+        "[client]\n",
+        &format!("[client]\nsocket={socket}\n"),
+        1,
+    )
+}
+
+#[cfg(not(unix))]
+fn unix_additions(_paths: &InstancePaths, text: String) -> String {
+    text
 }
 
 pub fn write_my_ini(paths: &InstancePaths, basedir: &Path, port: u16) -> Result<()> {
@@ -217,5 +255,29 @@ mod tests {
         assert!(text.contains("innodb_buffer_pool_size"));
         assert!(!text.contains("{{"));
         assert!(text.contains("mariadb-11.4"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn en_unix_fija_socket_propio_en_mysqld_y_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = InstancePaths::new(dir.path(), "mariadb-11.4");
+        let text = generate_my_ini(&paths, Path::new("/opt/mariadb"), 3310).unwrap();
+        let socket = format!("socket={}", paths.socket_path().display());
+        assert_eq!(text.matches(&socket).count(), 2, "{text}");
+        let mysqld = text.find("[mysqld]").unwrap();
+        let client = text.find("[client]").unwrap();
+        let first = text.find(&socket).unwrap();
+        assert!(first > mysqld && first < client);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn socket_largo_cae_al_temporal() {
+        let long = "x".repeat(120);
+        let paths = InstancePaths::new(Path::new(&format!("/home/{long}")), "mariadb-11.4");
+        let socket = paths.socket_path();
+        assert!(socket.as_os_str().len() < 100);
+        assert!(socket.starts_with(std::env::temp_dir()));
     }
 }

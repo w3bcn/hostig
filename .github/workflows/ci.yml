@@ -25,12 +25,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: hostig-rust
-      - name: Cache MariaDB runtime (Windows IT)
-        if: runner.os == 'Windows'
+      - name: Cache MariaDB runtime (IT en Windows y Linux)
+        if: runner.os != 'macOS'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/hostig-mariadb-it-cache
-          key: mariadb-it-${{ hashFiles('catalog/runtimes.toml') }}-11.4.13-winx64
+          key: mariadb-it-${{ hashFiles('catalog/runtimes.toml') }}-11.4.13-${{ runner.os }}
       - name: Cache stack runtimes (Windows IT PHP/Apache)
         if: runner.os == 'Windows'
         uses: actions/cache@v4

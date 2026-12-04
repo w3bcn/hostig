@@ -26,6 +26,9 @@ pub struct RuntimeEntry {
     pub license: String,
     #[serde(default)]
     pub notes: String,
+    /// Prefijos de ruta dentro del paquete que no se instalan (solo `.tar.gz`).
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 impl RuntimeEntry {
@@ -109,10 +112,22 @@ impl Catalog {
         Ok(())
     }
 
+    /// Entrada de `component@version` para este sistema y arquitectura.
     pub fn find(&self, component: &str, version: &str) -> Option<&RuntimeEntry> {
-        self.entries
-            .iter()
-            .find(|e| e.component == component && e.version == version)
+        self.find_for(component, version, host_os(), host_arch())
+    }
+
+    /// Entrada de `component@version` para un sistema y arquitectura concretos.
+    pub fn find_for(
+        &self,
+        component: &str,
+        version: &str,
+        os: &str,
+        arch: &str,
+    ) -> Option<&RuntimeEntry> {
+        self.entries.iter().find(|e| {
+            e.component == component && e.version == version && e.os == os && e.arch == arch
+        })
     }
 
     pub fn for_host(&self) -> Vec<&RuntimeEntry> {
@@ -153,11 +168,20 @@ mod tests {
     fn el_catalogo_embebido_parsea_y_valida() {
         let catalog = Catalog::embedded().unwrap();
         assert!(catalog.entries.len() >= 3);
-        let apache = catalog.find("apache", "2.4.71").unwrap();
+        let apache = catalog
+            .find_for("apache", "2.4.71", "windows", "x86_64")
+            .unwrap();
         assert_eq!(apache.normalized_sha256().len(), 64);
         assert!(!apache.urls.is_empty());
-        assert!(catalog.find("php", "8.4.27").is_some());
-        assert!(catalog.find("mariadb", "11.4.13").is_some());
+        assert!(catalog
+            .find_for("php", "8.4.27", "windows", "x86_64")
+            .is_some());
+        assert!(catalog
+            .find_for("mariadb", "11.4.13", "windows", "x86_64")
+            .is_some());
+        assert!(catalog
+            .find_for("mariadb", "11.4.13", "linux", "x86_64")
+            .is_some());
     }
 
     #[test]

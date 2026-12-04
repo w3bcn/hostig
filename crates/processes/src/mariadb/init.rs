@@ -67,16 +67,31 @@ pub fn ensure_initialized(
         return Ok(());
     }
 
-    let install_db = exe_in(&bin, "mariadb-install-db").ok_or_else(|| {
+    run_install_db(paths, &bin, &basedir, port, password)?;
+
+    remove_datadir_my_ini(paths)?;
+    // Reescribimos nuestra config por si install-db tocó algo fuera.
+    write_my_ini(paths, &basedir, port)?;
+    Ok(())
+}
+
+/// Windows: `mariadb-install-db.exe` con `--password` (mecanismo del publicador).
+/// No registramos servicio (`--service` omitido).
+#[cfg(windows)]
+fn run_install_db(
+    paths: &InstancePaths,
+    bin: &Path,
+    _basedir: &Path,
+    port: u16,
+    password: &str,
+) -> Result<()> {
+    let install_db = exe_in(bin, "mariadb-install-db").ok_or_else(|| {
         ProcessError::new(
             "mariadb-install-db ausente",
             format!("no está en {}", bin.display()),
             "reinstala el runtime MariaDB del catálogo",
         )
     })?;
-
-    // Windows: --password en install-db es el mecanismo del publicador.
-    // No registramos servicio (--service omitido).
     let status = Command::new(&install_db)
         .arg(format!("--datadir={}", paths.datadir.display()))
         .arg(format!("--password={password}"))
@@ -96,10 +111,112 @@ pub fn ensure_initialized(
             "borra instances/{id}/data si quedó a medias y reintenta",
         ));
     }
+    Ok(())
+}
 
-    remove_datadir_my_ini(paths)?;
-    // Reescribimos nuestra config por si install-db tocó algo fuera.
-    write_my_ini(paths, &basedir, port)?;
+/// SQL que deja root con contraseña solo en localhost, 127.0.0.1 y ::1, y quita
+/// usuarios anónimos y root de otros hosts. Con `skip-name-resolve`, la conexión
+/// TCP de `admin.cnf` (127.0.0.1) usa `root@127.0.0.1`.
+pub fn root_password_sql(password: &str) -> String {
+    let pw = password.replace('\\', "\\\\").replace('\'', "\\'");
+    let mut sql = String::from(
+        "DELETE FROM mysql.global_priv WHERE User='';\n\
+         DELETE FROM mysql.global_priv WHERE User='root' AND Host NOT IN ('localhost','127.0.0.1','::1');\n\
+         FLUSH PRIVILEGES;\n",
+    );
+    for host in ["localhost", "127.0.0.1", "::1"] {
+        sql.push_str(&format!(
+            "CREATE USER IF NOT EXISTS 'root'@'{host}' IDENTIFIED BY '{pw}';\n\
+             ALTER USER 'root'@'{host}' IDENTIFIED BY '{pw}';\n\
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'{host}' WITH GRANT OPTION;\n"
+        ));
+    }
+    sql
+}
+
+/// Linux y macOS: el script `scripts/mariadb-install-db` del bintar. No admite
+/// `--password`: la contraseña va en un SQL (`--extra-file`) que se escribe con
+/// permisos 0600 dentro de la instancia y se borra al terminar, para no dejarla
+/// en la línea de comandos.
+#[cfg(unix)]
+fn run_install_db(
+    paths: &InstancePaths,
+    bin: &Path,
+    basedir: &Path,
+    _port: u16,
+    password: &str,
+) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let script = basedir.join("scripts").join("mariadb-install-db");
+    let install_db = if script.is_file() {
+        script
+    } else {
+        exe_in(bin, "mariadb-install-db").ok_or_else(|| {
+            ProcessError::new(
+                "mariadb-install-db ausente",
+                format!("no está en {} ni en scripts/", bin.display()),
+                "reinstala el runtime MariaDB del catálogo",
+            )
+        })?
+    };
+
+    let sql_path = paths.root.join("init-root.sql");
+    let _ = fs::remove_file(&sql_path);
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&sql_path)?;
+        file.write_all(root_password_sql(password).as_bytes())?;
+    }
+    let log_path = paths.root.join("logs").join("install-db.log");
+    let log = fs::File::create(&log_path)?;
+    let mut command = Command::new(&install_db);
+    command
+        .arg(format!("--defaults-file={}", paths.my_ini.display()))
+        .arg(format!("--basedir={}", basedir.display()))
+        .arg(format!("--datadir={}", paths.datadir.display()))
+        .arg("--auth-root-authentication-method=normal")
+        .arg("--skip-test-db")
+        .arg(format!("--extra-file={}", sql_path.display()))
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    if nix::unistd::geteuid().is_root() {
+        command.arg("--user=root");
+    }
+    let result = command.status();
+    let _ = fs::remove_file(&sql_path);
+    let status = result.map_err(|error| {
+        ProcessError::new(
+            "falló mariadb-install-db",
+            error.to_string(),
+            "revisa el runtime y el datadir vacío",
+        )
+    })?;
+    if !status.success() {
+        let tail: String = fs::read_to_string(&log_path)
+            .unwrap_or_default()
+            .lines()
+            .rev()
+            .take(5)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        return Err(ProcessError::new(
+            "mariadb-install-db terminó con error",
+            format!("código {status}: {tail}"),
+            format!(
+                "revisa {}; borra instances/{}/data si quedó a medias y reintenta",
+                log_path.display(),
+                paths.id
+            ),
+        ));
+    }
     Ok(())
 }
 
