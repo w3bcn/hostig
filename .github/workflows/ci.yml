@@ -45,6 +45,7 @@ jobs:
           manifest="$HOSTIG_DATA_DIR/runtimes/mariadb/11.4.13-linux-x86_64/hostig-install-manifest.json"
           if [ ! -f "$manifest" ]; then
             cargo build -q -p hostig --bins
+            ./target/debug/hostig supervisor start
             # archive.mariadb.org responde 503 a ratos: reintentos con espera.
             for i in 1 2 3 4; do
               ./target/debug/hostig runtimes install mariadb@11.4.13 && break
