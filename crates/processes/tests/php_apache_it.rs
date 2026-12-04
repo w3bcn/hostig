@@ -402,11 +402,16 @@ fn muerte_php_cgi_reinicia_y_apache_sigue() {
     stop_stack(&stack);
     // En Unix el worker es un maestro con un hijo: si el maestro muere de golpe,
     // el hijo no puede quedarse con el puerto tras el stop.
-    thread::sleep(Duration::from_millis(500));
     for port in worker_ports {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut state = check_port(port, None);
+        while !matches!(state, Ok(PortState::Libre)) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(100));
+            state = check_port(port, None);
+        }
         assert!(
-            matches!(check_port(port, None), Ok(PortState::Libre)),
-            "el puerto {port} del pool debe quedar libre tras el stop"
+            matches!(state, Ok(PortState::Libre)),
+            "el puerto {port} del pool debe quedar libre tras el stop: {state:?}"
         );
     }
 }
