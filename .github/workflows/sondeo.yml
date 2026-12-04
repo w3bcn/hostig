@@ -1,0 +1,30 @@
+# Temporal: versiones, sumas y firmas de las fuentes de Apache y PHP para Linux (fase 1b). Se borra tras usarse.
+name: sondeo-fuentes-linux
+on: push
+permissions:
+  contents: read
+jobs:
+  sondeo:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: versiones publicadas
+        run: |
+          set -u
+          echo "== httpd"; curl -fsSL https://downloads.apache.org/httpd/ | grep -o 'httpd-2\.4\.[0-9]*\.tar\.bz2"' | sort -uV | tail -3
+          echo "== apr"; curl -fsSL https://downloads.apache.org/apr/ | grep -o 'apr-\(util-\)\?1\.[0-9.]*\.tar\.bz2"' | sort -uV
+          echo "== pcre2"; curl -fsSL https://api.github.com/repos/PCRE2Project/pcre2/releases/latest | grep -E '"tag_name"|browser_download_url' | grep -E 'tag_name|tar.bz2' | head -5
+          echo "== expat"; curl -fsSL https://api.github.com/repos/libexpat/libexpat/releases/latest | grep -E '"tag_name"|browser_download_url' | grep -E 'tag_name|tar.xz|tar.bz2' | head -6
+          echo "== php"; curl -fsSL "https://www.php.net/releases/index.php?json&version=8.4" | head -c 1500; echo
+          echo "== spc"; curl -fsSL https://api.github.com/repos/crazywhalecc/static-php-cli/releases/latest | grep -E '"tag_name"|browser_download_url' | head -12
+      - name: sumas y firmas ASF
+        run: |
+          set -eu
+          export GNUPGHOME=$(mktemp -d)
+          curl -fsSL https://downloads.apache.org/httpd/KEYS | gpg --batch --import 2>&1 | tail -2
+          curl -fsSL https://downloads.apache.org/apr/KEYS | gpg --batch --import 2>&1 | tail -2
+          for u in https://downloads.apache.org/httpd/httpd-2.4.71.tar.bz2 \
+                   $(curl -fsSL https://downloads.apache.org/apr/ | grep -o 'apr-\(util-\)\?1\.[0-9.]*\.tar\.bz2"' | tr -d '"' | sort -uV | sed 's|^|https://downloads.apache.org/apr/|'); do
+            f=$(basename $u); curl -fsSLO $u; curl -fsSLO $u.asc; curl -fsSLO $u.sha256 || true
+            echo "== $f"; sha256sum $f; cat $f.sha256 2>/dev/null || true
+            gpg --batch --status-fd 1 --verify $f.asc $f 2>/dev/null | grep -E "VALIDSIG|GOODSIG"
+          done
