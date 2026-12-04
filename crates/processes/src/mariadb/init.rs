@@ -117,6 +117,7 @@ fn run_install_db(
 /// SQL que deja root con contraseña solo en localhost, 127.0.0.1 y ::1, y quita
 /// usuarios anónimos y root de otros hosts. Con `skip-name-resolve`, la conexión
 /// TCP de `admin.cnf` (127.0.0.1) usa `root@127.0.0.1`.
+#[cfg(unix)]
 pub fn root_password_sql(password: &str) -> String {
     let pw = password.replace('\\', "\\\\").replace('\'', "\\'");
     let mut sql = String::from(

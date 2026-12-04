@@ -404,9 +404,20 @@ impl DbService {
             }
         }
 
+        let test_bin = std::env::var_os(TEST_MARIADBD_ENV).map(PathBuf::from);
+        // Con el falso mariadbd de los tests vale la entrada de cualquier sistema:
+        // solo se usa para las rutas (macOS aún no tiene MariaDB en el catálogo).
         let entry = self
             .catalog
             .find("mariadb", &request.version)
+            .or_else(|| {
+                test_bin.as_ref().and_then(|_| {
+                    self.catalog
+                        .entries
+                        .iter()
+                        .find(|e| e.component == "mariadb" && e.version == request.version)
+                })
+            })
             .cloned()
             .ok_or_else(|| {
                 ProcessError::new(
@@ -416,7 +427,6 @@ impl DbService {
                 )
             })?;
         let runtime_root = runtime_dir(&self.data_dir, &entry);
-        let test_bin = std::env::var_os(TEST_MARIADBD_ENV).map(PathBuf::from);
         if test_bin.is_none() && !runtime_root.join(MANIFEST_NAME).is_file() {
             return Err(ProcessError::new(
                 "MariaDB no instalada",
