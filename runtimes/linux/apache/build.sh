@@ -94,6 +94,8 @@ moved="$work/moved/$release"
 mkdir -p "$(dirname "$moved")"
 cp -a "$prefix" "$moved"
 "$moved/bin/httpd" -v
+# MPM event y lo esencial van compilados dentro (no como .so).
+"$moved/bin/httpd" -l
 if ldd "$moved/bin/httpd" "$moved"/modules/*.so | grep -q "not found"; then
   ldd "$moved/bin/httpd" "$moved"/modules/*.so | grep -B3 "not found"
   echo "faltan librerías" >&2; exit 1
@@ -101,9 +103,12 @@ fi
 cat > "$work/smoke.conf" <<CONF
 ServerRoot "$moved"
 Listen 127.0.0.1:18080
-LoadModule mpm_event_module modules/mod_mpm_event.so
+<IfModule !unixd_module>
 LoadModule unixd_module modules/mod_unixd.so
+</IfModule>
+<IfModule !authz_core_module>
 LoadModule authz_core_module modules/mod_authz_core.so
+</IfModule>
 LoadModule proxy_module modules/mod_proxy.so
 LoadModule proxy_fcgi_module modules/mod_proxy_fcgi.so
 LoadModule proxy_balancer_module modules/mod_proxy_balancer.so
