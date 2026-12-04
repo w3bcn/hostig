@@ -41,6 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: compilar PHP
+        env:
+          # spc consulta la API de GitHub para las releases de las dependencias.
+          GITHUB_TOKEN: ${{ github.token }}
         run: runtimes/linux/php/build.sh "$RUNNER_TEMP/php-work" "$GITHUB_WORKSPACE/out"
 
   publicar:
