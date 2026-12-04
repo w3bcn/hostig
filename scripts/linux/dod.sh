@@ -185,8 +185,10 @@ fi
 
 # --- 5. sin PATH ni escrituras fuera ------------------------------------------
 rc_after=$(for f in "${rc_files[@]}"; do [ -f "$f" ] && sha256sum "$f"; done)
+# El runner de GitHub escribe sus propios logs en $HOME/actions-runner: no es nuestro.
 written=$(find "$HOME" -xdev -type f -newer "$marker" \
-  -not -path "$data/*" -not -path "$kit/*" -not -path "$HOME/.cache/*" 2>/dev/null)
+  -not -path "$data/*" -not -path "$kit/*" -not -path "$HOME/.cache/*" \
+  -not -path "$HOME/actions-runner/*" 2>/dev/null)
 echo "$written" > "$results/escrituras-fuera-de-datos.txt"
 if [ "$rc_before" != "$rc_after" ] || [ "$PATH" != "$path_before" ]; then
   add 5 "sin PATH ni escrituras fuera" FALLO "cambió un archivo de arranque del shell o el PATH"

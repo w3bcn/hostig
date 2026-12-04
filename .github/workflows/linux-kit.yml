@@ -103,8 +103,10 @@ jobs:
             setup: apt-get update && apt-get install -y ca-certificates
           - name: fedora-41
             image: fedora:41
-            # Requisito documentado en el catálogo para el bintar de MariaDB.
-            setup: dnf install -y ca-certificates libxcrypt-compat
+            # libxcrypt-compat: requisito documentado en el catálogo para el bintar
+            # de MariaDB. El resto (useradd, su, find, awk) no viene en la imagen
+            # mínima del contenedor y sí en cualquier Fedora de escritorio.
+            setup: dnf install -y ca-certificates libxcrypt-compat shadow-utils util-linux findutils gawk
     container: ${{ matrix.image }}
     name: sistema-limpio (${{ matrix.name }})
     steps:
@@ -142,7 +144,7 @@ jobs:
           path: kit
       - name: hostig start sin libxcrypt-compat
         run: |
-          dnf install -y ca-certificates
+          dnf install -y ca-certificates shadow-utils util-linux
           useradd -m dod
           chmod +x kit/*
           chown -R dod kit

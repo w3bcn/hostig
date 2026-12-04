@@ -493,7 +493,10 @@ fn runtimes_install(spec: &str) -> i32 {
         Err(error) => return fail_client(error),
     };
     let job_id = started.get("job_id").and_then(Value::as_str).unwrap_or("");
-    if job_id.is_empty() {
+    // Ya instalado: el supervisor contesta con el estado final sin registrar un
+    // trabajo, así que no hay nada que sondear.
+    let already_final = started.get("state").and_then(Value::as_str) == Some("succeeded");
+    if job_id.is_empty() || already_final {
         println!("{started}");
         return 0;
     }
