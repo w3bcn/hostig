@@ -42,16 +42,22 @@ echo "$status" | grep -E "GOODSIG|VALIDSIG"
 signer=$(echo "$status" | awk '$2 == "VALIDSIG" { print $NF }')
 [ "$signer" = "$php_signer" ] || { echo "firma de PHP no válida (clave: ${signer:-ninguna})" >&2; exit 1; }
 echo "firma válida de $signer"
-tar -xJf "php-${php_version}.tar.xz"
-# spc enlaza la fuente local en source/php-src: la carpeta tiene que existir.
-mkdir -p "$work/source"
-
+# Descargas de spc: solo fuentes, sin espejos alternativos. php-src desde la misma
+# URL de php.net; antes de compilar se exige que el archivo que va a usar spc sea
+# byte a byte el que acabamos de verificar.
 "$spc" doctor --auto-fix || true
+"$spc" download --for-extensions="$extensions" \
+  --with-php="${php_version%.*}" \
+  --custom-url="php-src:https://www.php.net/distributions/php-${php_version}.tar.xz" \
+  --source-only --no-alt --parallel=4 --retry=4 --no-interaction
+used=$(find downloads -maxdepth 2 -type f -name "php-${php_version}.tar.xz" | head -1)
+[ -n "$used" ] || { echo "spc no descargó php-${php_version}.tar.xz" >&2; ls -la downloads >&2; exit 1; }
+echo "$php_sha256  $used" | sha256sum -c -
+cmp "$used" "php-${php_version}.tar.xz"
+
 "$spc" build:php "$extensions" \
   --build-cgi --build-fpm --build-cli \
-  --dl-source-only --dl-no-alt \
-  --dl-custom-local="php-src:$work/php-${php_version}" \
-  --dl-parallel=4 \
+  --no-download \
   --with-config-file-path=/hostig-sin-php-ini \
   --with-config-file-scan-dir=/hostig-sin-php-ini \
   --no-interaction -v
