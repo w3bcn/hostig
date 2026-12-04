@@ -18,6 +18,8 @@ spc_version=3.0.0
 spc_sha256=13f09880a269adc39a84ee1ebe5f547026004734dbd9535b602f6edcdd0945a1
 php_version=8.4.28
 php_sha256=0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72
+# Saki Takamachi, gestora de la release de PHP 8.4 (php.net/gpg-keys.php).
+php_signer=0616E93D95AF471243E26761770426E17EBBB3DD
 release="php-${php_version}-linux-x86_64"
 extensions="bcmath,calendar,ctype,curl,dom,exif,fileinfo,filter,gd,iconv,mbstring,mysqli,mysqlnd,opcache,openssl,pdo,pdo_mysql,pdo_sqlite,phar,session,simplexml,sockets,sodium,sqlite3,tokenizer,xml,xmlreader,xmlwriter,zip,zlib"
 
@@ -38,9 +40,11 @@ curl -fsSL --retry 4 https://www.php.net/distributions/php-keyring.gpg | gpg --b
 status=$(gpg --batch --status-fd 1 --verify "php-${php_version}.tar.xz.asc" "php-${php_version}.tar.xz" 2>/dev/null || true)
 echo "$status" | grep -E "GOODSIG|VALIDSIG"
 signer=$(echo "$status" | awk '$2 == "VALIDSIG" { print $NF }')
-[ -n "$signer" ] || { echo "firma de PHP no válida" >&2; exit 1; }
-echo "firmado por la clave primaria $signer"
+[ "$signer" = "$php_signer" ] || { echo "firma de PHP no válida (clave: ${signer:-ninguna})" >&2; exit 1; }
+echo "firma válida de $signer"
 tar -xJf "php-${php_version}.tar.xz"
+# spc enlaza la fuente local en source/php-src: la carpeta tiene que existir.
+mkdir -p "$work/source"
 
 "$spc" doctor --auto-fix || true
 "$spc" build:php "$extensions" \

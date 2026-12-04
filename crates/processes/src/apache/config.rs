@@ -43,6 +43,7 @@ impl ApachePaths {
 
     pub fn ensure_dirs(&self) -> Result<()> {
         fs::create_dir_all(self.root.join("logs"))?;
+        fs::create_dir_all(self.root.join("run"))?;
         fs::create_dir_all(&self.document_root)?;
         fs::create_dir_all(&self.hostig_dir)?;
         Ok(())
@@ -79,6 +80,27 @@ pub fn httpd_in(bin: &Path) -> Option<PathBuf> {
         return Some(plain);
     }
     None
+}
+
+/// En Linux y macOS: `mod_unixd` (en Windows no existe) y el directorio de
+/// ejecución (mutex, sockets) dentro de la carpeta de Apache: el build
+/// reubicable no trae `logs/` y no se escribe en el runtime. En Windows el
+/// texto no cambia.
+#[cfg(unix)]
+fn unix_additions(paths: &ApachePaths, conf: String) -> String {
+    let run = path_conf(&paths.root.join("run"));
+    let block = format!(
+        "LoadModule unixd_module modules/mod_unixd.so\n\
+         DefaultRuntimeDir \"{run}\"\n\
+         Mutex file:\"{run}\" default\n\n\
+         TypesConfig "
+    );
+    conf.replacen("TypesConfig ", &block, 1)
+}
+
+#[cfg(not(unix))]
+fn unix_additions(_paths: &ApachePaths, conf: String) -> String {
+    conf
 }
 
 pub struct HealthDbParams<'a> {
@@ -124,6 +146,7 @@ pub fn regenerate_apache_config(
         .replace("{{HOSTIG_DIR}}", &path_conf(&paths.hostig_dir))
         .replace("{{HEALTH_PHP}}", &path_conf(&paths.health_php))
         .replace("{{BALANCER_MEMBERS}}", &members);
+    let conf = unix_additions(paths, conf);
     fs::write(&paths.httpd_conf, conf.as_bytes())?;
 
     let health = HEALTH_TEMPLATE
