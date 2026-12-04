@@ -79,3 +79,11 @@ Con el ZIP oficial NTS de Windows, antes de cerrar la fase 1:
 ## Confirmado
 
 Una MariaDB por versión mayor, con un esquema y un usuario por proyecto. Un servidor entero por proyecto no es el defecto: aísla más y multiplica recuperación, backups y RAM. Sigue existiendo un proceso distinto cuando la versión mayor es otra.
+
+## Enmienda (diciembre de 2026): PHP en Linux durante la fase 1b
+
+La fase 1b usa en Linux el **mismo pool de `php-cgi`** que Windows (`-b 127.0.0.1:{puerto}`, `PHP_FCGI_MAX_REQUESTS` escalonado, `mod_proxy_balancer`), no `php-fpm` con socket Unix.
+
+Motivo: la definición de hecho de la fase 1b es la misma que la de la fase 1 con un solo stack. El código del pool ya está probado en Windows, incluidos el reciclado, el backoff, la adopción y los avisos de salida de un ciclo anterior. `php-fpm` añadiría otra supervisión (maestro con sus hijos, señales de recarga) sin que la fase la necesite.
+
+El prefijo de PHP para Linux que publica el CI trae `php-cgi`, `php-fpm` y `php`. El paso a `php-fpm` por socket llega con los pools por proyecto (fase 2) y se decidirá en otra enmienda, con sus pruebas.

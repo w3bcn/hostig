@@ -91,8 +91,30 @@ pub fn regenerate_php_ini(paths: &PhpPaths, php_root: &Path, timezone: &str) -> 
         .replace("{{UPLOAD_TMP_DIR}}", &path_ini(&paths.upload_tmp))
         .replace("{{SYS_TEMP_DIR}}", &path_ini(&paths.sys_temp))
         .replace("{{SESSION_SAVE_PATH}}", &path_ini(&paths.session_path));
+    let text = unix_filter(text);
     fs::write(&paths.php_ini, text.as_bytes())?;
     Ok(())
+}
+
+/// En Linux y macOS PHP sale de static-php-cli con las extensiones compiladas
+/// dentro: no hay `ext/` ni se cargan módulos, así que sobran `extension_dir` y
+/// las líneas `extension=` (cargarlas daría error al arrancar). En Windows el
+/// texto no cambia.
+#[cfg(unix)]
+fn unix_filter(text: String) -> String {
+    text.lines()
+        .filter(|line| {
+            let l = line.trim_start();
+            !(l.starts_with("extension=") || l.starts_with("extension_dir="))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+#[cfg(not(unix))]
+fn unix_filter(text: String) -> String {
+    text
 }
 
 fn path_ini(path: &Path) -> String {
@@ -112,8 +134,14 @@ mod tests {
         fs::create_dir_all(php_root.join("ext")).unwrap();
         regenerate_php_ini(&paths, &php_root, "Europe/Madrid").unwrap();
         let text = fs::read_to_string(&paths.php_ini).unwrap();
-        assert!(text.contains("extension_dir="));
-        assert!(text.contains("mysqli"));
+        if cfg!(windows) {
+            assert!(text.contains("extension_dir="));
+            assert!(text.contains("extension=mysqli"));
+        } else {
+            // static-php-cli: extensiones compiladas dentro, sin extension=.
+            assert!(!text.contains("extension_dir="));
+            assert!(!text.contains("extension="));
+        }
         assert!(text.contains("Europe/Madrid"));
         assert!(!text.contains("{{"));
         // Nada de rutas de sistema típicas.

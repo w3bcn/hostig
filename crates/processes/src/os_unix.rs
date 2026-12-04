@@ -41,12 +41,21 @@ pub fn send_ctrl_break(_pid: u32) -> Result<()> {
     ))
 }
 
-pub fn signal_apache_shutdown_event(_pid: u32) -> Result<()> {
-    Err(ProcessError::new(
-        "evento apPID_shutdown solo en Windows",
-        "en Unix Apache recibe SIGWINCH/SIGTERM",
-        "usa el apagado Unix",
-    ))
+/// Apagado ordenado de Apache en Unix: `SIGTERM` al padre registrado (el «stop»
+/// documentado de httpd: el padre para a sus hijos y sale). Es el equivalente al
+/// evento `ap<PID>_shutdown` de mpm_winnt.
+pub fn signal_apache_shutdown_event(pid: u32) -> Result<()> {
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    )
+    .map_err(|error| {
+        ProcessError::new(
+            "no se pudo enviar SIGTERM a Apache",
+            error.to_string(),
+            "revisa que el PID registrado siga siendo el de httpd",
+        )
+    })
 }
 
 pub fn child_pids(parent_pid: u32) -> Vec<u32> {

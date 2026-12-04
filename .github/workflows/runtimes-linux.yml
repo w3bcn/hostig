@@ -1,0 +1,82 @@
+# Runtimes de Linux compilados desde el fuente oficial verificado (fase 1b, ADR 0002).
+# Cada build se publica en una release propia (distinta del instalador) y su SHA-256
+# se fija después en catalog/runtimes.toml con un PR revisado.
+name: runtimes-linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publicar la release (si no, solo artefacto)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "runtimes/linux/**"
+      - ".github/workflows/runtimes-linux.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apache:
+    runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: herramientas
+        run: dnf install -y bzip2 gnupg2 curl
+      - name: compilar Apache
+        run: runtimes/linux/apache/build.sh "$RUNNER_TEMP/apache-work" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apache-linux-x86_64
+          path: out/
+          if-no-files-found: error
+
+  php:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: compilar PHP
+        env:
+          # spc consulta la API de GitHub para las releases de las dependencias.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: runtimes/linux/php/build.sh "$RUNNER_TEMP/php-work" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php-linux-x86_64
+          path: out/
+          if-no-files-found: error
+
+  publicar:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [apache, php]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apache-linux-x86_64
+          path: apache
+      - uses: actions/download-artifact@v4
+        with:
+          name: php-linux-x86_64
+          path: php
+      - name: releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat apache/*.sha256 php/*.sha256
+          gh release create runtime-apache-2.4.71-linux-x86_64-1 apache/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Apache 2.4.71 para Linux x86_64 (build 1)" \
+            --notes "Compilado por el CI de Hostig desde el fuente oficial de la ASF, verificado por SHA-256 y PGP (runtimes/linux/sources.txt). Prefijo reubicable, MPM event, sin mod_ssl. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml."
+          gh release create runtime-php-8.4.28-linux-x86_64-1 php/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PHP 8.4.28 para Linux x86_64 (build 1)" \
+            --notes "Compilado por el CI de Hostig con static-php-cli 3.0.0 fijado, desde el fuente de php.net verificado (SHA-256 y PGP). Estático: php-cgi, php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml."
