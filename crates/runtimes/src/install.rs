@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::RuntimeEntry;
 use crate::download::{download_verified, sha256_file};
 use crate::error::{Result, RuntimeError};
-use crate::extract::extract_zip;
+use crate::extract::extract_archive;
 
 pub const MANIFEST_NAME: &str = "hostig-install-manifest.json";
 
@@ -74,7 +74,7 @@ pub fn install_entry(data_dir: &Path, entry: &RuntimeEntry) -> Result<PathBuf> {
         return Err(error);
     }
 
-    let files = match extract_zip(&zip_path, &extract_dir) {
+    let files = match extract_archive(&zip_path, &entry.filename, &extract_dir, &entry.exclude) {
         Ok(files) => files,
         Err(error) => {
             cleanup(&zip_path, &extract_dir);

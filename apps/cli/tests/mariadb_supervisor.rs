@@ -1,5 +1,5 @@
 //! Muerte real del supervisor con MariaDB en marcha (ADR 0011).
-//! Solo Windows; Linux/macOS se saltan hasta 1b/1c.
+//! Windows y Linux x64; macOS se salta hasta la fase 1c.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -16,13 +16,12 @@ use hostig_processes::ALLOW_JOB_WITHOUT_BREAKAWAY_ENV;
 use hostig_runtimes::{runtime_dir, Catalog, RuntimeService, MANIFEST_NAME};
 use serde_json::Value;
 
+/// Windows (fase 1) y Linux x64 (fase 1b). macOS espera a la fase 1c.
 fn skip_unless_windows() -> bool {
-    if cfg!(windows) {
+    if cfg!(windows) || cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return false;
     }
-    eprintln!(
-        "omitido: integración MariaDB solo en Windows hasta las fases 1b (Linux) y 1c (macOS)"
-    );
+    eprintln!("omitido: integración MariaDB en macOS llega con la fase 1c");
     true
 }
 
@@ -41,6 +40,14 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
+        // Los runtimes de Linux traen enlaces simbólicos relativos: se copian como enlaces.
+        #[cfg(unix)]
+        if entry.file_type()?.is_symlink() {
+            if std::fs::symlink_metadata(&to).is_err() {
+                std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
+            }
+            continue;
+        }
         if from.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if !to.is_file() {
@@ -123,8 +130,12 @@ fn terminate_pid(pid: u32) {
     }
     #[cfg(not(windows))]
     {
-        let _ = pid;
-        panic!("terminate_pid solo en Windows");
+        // Muerte abrupta, como TerminateProcess: sin manejadores de señal.
+        let status = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status()
+            .expect("kill");
+        assert!(status.success(), "kill -KILL falló");
     }
 }
 

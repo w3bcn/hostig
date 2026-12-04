@@ -33,7 +33,9 @@ windows = { version = "0.61", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29", default-features = false, features = ["signal", "process"] }
+hex = "0.4"
+sha2 = "0.10"
+nix = { version = "0.29", default-features = false, features = ["signal", "process", "user"] }
 
 [dev-dependencies]
 flate2 = "1"

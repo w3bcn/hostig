@@ -139,9 +139,15 @@ pub fn try_adopt(
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
-    let na = normalize_path(a);
-    let nb = normalize_path(b);
-    na == nb
+    if normalize_path(a) == normalize_path(b) {
+        return true;
+    }
+    // En Linux `/proc/<pid>/exe` llega con los enlaces resueltos: la carpeta de
+    // datos puede colgar de un enlace (o el runtime traerlo). Se compara la ruta real.
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => normalize_path(&ca) == normalize_path(&cb),
+        _ => false,
+    }
 }
 
 fn normalize_path(path: &Path) -> String {

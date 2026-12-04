@@ -25,18 +25,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: hostig-rust
-      - name: Cache MariaDB runtime (Windows IT)
-        if: runner.os == 'Windows'
+      - name: Cache MariaDB runtime (IT en Windows y Linux)
+        if: runner.os != 'macOS'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/hostig-mariadb-it-cache
-          key: mariadb-it-${{ hashFiles('catalog/runtimes.toml') }}-11.4.13-winx64
+          key: mariadb-it-${{ hashFiles('catalog/runtimes.toml') }}-11.4.13-${{ runner.os }}
       - name: Cache stack runtimes (Windows IT PHP/Apache)
         if: runner.os == 'Windows'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/hostig-stack-it-cache
           key: stack-it-${{ hashFiles('catalog/runtimes.toml') }}-php-8.4.27-apache-2.4.71
+      - name: MariaDB en la caché (Linux, una sola descarga para todos los IT)
+        if: runner.os == 'Linux'
+        env:
+          HOSTIG_DATA_DIR: ${{ runner.temp }}/hostig-mariadb-it-cache
+        run: |
+          manifest="$HOSTIG_DATA_DIR/runtimes/mariadb/11.4.13-linux-x86_64/hostig-install-manifest.json"
+          if [ ! -f "$manifest" ]; then
+            cargo build -q -p hostig --bins
+            ./target/debug/hostig supervisor start
+            # archive.mariadb.org responde 503 a ratos: reintentos con espera.
+            for i in 1 2 3 4; do
+              ./target/debug/hostig runtimes install mariadb@11.4.13 && break
+              sleep $((i * 30))
+            done
+            ./target/debug/hostig supervisor stop || true
+          fi
+          test -f "$manifest"
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy

@@ -84,13 +84,14 @@ fn entry_with_urls(urls: Vec<String>, sha256: &str, filename: &str) -> RuntimeEn
     RuntimeEntry {
         component: "fixture".into(),
         version: "1.0.0".into(),
-        os: "windows".into(),
-        arch: "x86_64".into(),
+        os: crate::host_os().into(),
+        arch: crate::host_arch().into(),
         urls,
         filename: filename.into(),
         sha256: sha256.into(),
         license: "Apache-2.0".into(),
         notes: "test".into(),
+        exclude: vec![],
     }
 }
 
@@ -439,13 +440,14 @@ fn solo_conserva_las_ultimas_50_tareas_terminadas() {
         entries.push(RuntimeEntry {
             component: format!("c{i}"),
             version: "1.0.0".into(),
-            os: "windows".into(),
-            arch: "x86_64".into(),
+            os: crate::host_os().into(),
+            arch: crate::host_arch().into(),
             urls: vec![format!("{}/missing-{i}.zip", server.base)],
             filename: format!("missing-{i}.zip"),
             sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
             license: "Apache-2.0".into(),
             notes: String::new(),
+            exclude: vec![],
         });
     }
     let dir = tempdir().unwrap();

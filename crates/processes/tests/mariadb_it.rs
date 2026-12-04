@@ -1,4 +1,4 @@
-//! Integración MariaDB (bloque 3a). En Linux/macOS se saltan hasta las fases 1b/1c.
+//! Integración MariaDB (bloque 3a). Windows y Linux x64; macOS se salta hasta la fase 1c.
 //!
 //! Requiere `HOSTIG_ALLOW_JOB_WITHOUT_BREAKAWAY=1` en entornos cuyo job niega
 //! breakaway y tiene kill-on-close (CI, algunos IDE). Ver ADR 0011.
@@ -17,13 +17,12 @@ use hostig_processes::mariadb::{
 use hostig_processes::{ProcessRecord, ALLOW_JOB_WITHOUT_BREAKAWAY_ENV};
 use hostig_runtimes::{runtime_dir, Catalog, RuntimeService, MANIFEST_NAME};
 
+/// Windows (fase 1) y Linux x64 (fase 1b). macOS espera a la fase 1c.
 fn skip_unless_windows() -> bool {
-    if cfg!(windows) {
+    if cfg!(windows) || cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return false;
     }
-    eprintln!(
-        "omitido: integración MariaDB solo en Windows hasta las fases 1b (Linux) y 1c (macOS)"
-    );
+    eprintln!("omitido: integración MariaDB en macOS llega con la fase 1c");
     true
 }
 
@@ -68,6 +67,14 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
+        // Los runtimes de Linux traen enlaces simbólicos relativos: se copian como enlaces.
+        #[cfg(unix)]
+        if entry.file_type()?.is_symlink() {
+            if std::fs::symlink_metadata(&to).is_err() {
+                std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
+            }
+            continue;
+        }
         if from.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if !to.is_file() {

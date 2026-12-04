@@ -43,3 +43,23 @@ filename = "mariadb-11.4.13-winx64.zip"
 sha256 = "d62986d433eeebfde218560b276103831604a61e929e87f1a17f5aebd80257e2"
 license = "GPL-2.0-only"
 notes = "ZIP winx64 oficial de mariadb.org. No usar el MSI (registra servicio de Windows)."
+
+[[runtime]]
+component = "mariadb"
+version = "11.4.13"
+os = "linux"
+arch = "x86_64"
+urls = [
+  "https://archive.mariadb.org/mariadb-11.4.13/bintar-linux-systemd-x86_64/mariadb-11.4.13-linux-systemd-x86_64.tar.gz",
+]
+filename = "mariadb-11.4.13-linux-systemd-x86_64.tar.gz"
+sha256 = "3cebf63914df3154b7cb6d548337eb2be42c773aeb641110446b72e2746cfed7"
+license = "GPL-2.0-only"
+# La suite de tests, sql-bench, cabeceras y manuales suman ~1 GB y no hacen falta.
+exclude = [
+  "mariadb-11.4.13-linux-systemd-x86_64/mariadb-test",
+  "mariadb-11.4.13-linux-systemd-x86_64/sql-bench",
+  "mariadb-11.4.13-linux-systemd-x86_64/include",
+  "mariadb-11.4.13-linux-systemd-x86_64/man",
+]
+notes = "Bintar genérico oficial de mariadb.org (glibc, variante systemd: es la única publicada para 11.4.13). Depende de librerías del sistema: libcrypt.so.1 (libxcrypt-compat en Fedora/Arch), libsystemd, libgcrypt, liblz4, liblzma, libzstd, libstdc++. SHA-256 contrastado 2026-12-04 con sha256sums.txt del publicador y con el archivo descargado en GitHub Actions; firma .asc válida (Good signature, VALIDSIG) con la MariaDB Signing Key, huella 177F 4010 FE56 CA33 3630 0305 F165 6F24 C74C D1D8, obtenida de keyserver.ubuntu.com."

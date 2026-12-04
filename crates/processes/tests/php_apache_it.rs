@@ -74,6 +74,14 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let from = entry.path();
         let to = dest.join(entry.file_name());
+        // Los runtimes de Linux traen enlaces simbólicos relativos: se copian como enlaces.
+        #[cfg(unix)]
+        if entry.file_type()?.is_symlink() {
+            if std::fs::symlink_metadata(&to).is_err() {
+                std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
+            }
+            continue;
+        }
         if from.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if !to.is_file() {
