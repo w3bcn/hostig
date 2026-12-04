@@ -272,7 +272,8 @@ pub fn extract_tar_gz(
                     .map_err(|error| tar_error("enlace tar ilegible", error))?
                     .ok_or_else(|| tar_error("enlace sin destino", raw_name.display()))?
                     .into_owned();
-                if link.is_absolute() {
+                // `has_root` también cubre `/x` en Windows, donde no es «absoluta».
+                if link.is_absolute() || link.has_root() {
                     return Err(RuntimeError::new(
                         "tar con enlace absoluto",
                         format!("{} -> {}", raw_name.display(), link.display()),
@@ -421,6 +422,8 @@ mod tar_tests {
         b.append_link(&mut header, name, to).unwrap();
     }
 
+    // Los paquetes tar con enlaces son solo de Linux y macOS.
+    #[cfg(unix)]
     #[test]
     fn extrae_archivos_permisos_enlaces_y_excluye() {
         let tmp = tempfile::tempdir().unwrap();
@@ -443,7 +446,6 @@ mod tar_tests {
         assert!(names.contains(&"top/bin/mariadbd"));
         assert!(names.contains(&"top/bin/mysqld"));
         assert!(!dest.join("top/mariadb-test").exists());
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(dest.join("top/bin/mariadbd"))
