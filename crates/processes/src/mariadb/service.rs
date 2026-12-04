@@ -517,7 +517,9 @@ impl DbService {
             port: request.port,
             version: request.version.clone(),
             env: vec![],
-            stderr_log: None,
+            // Lo que el proceso diga antes de abrir su error log (p. ej. una
+            // librería del sistema que falta en Linux) queda aquí.
+            stderr_log: Some(paths.root.join("logs").join("mariadbd.stderr.log")),
         };
         let spawned = spawn_server(&spec)?;
         let pid = spawned.record.pid;
@@ -604,10 +606,25 @@ impl DbService {
                 let code_s = code
                     .map(|c| c.to_string())
                     .unwrap_or_else(|| "?".into());
+                let stderr = std::fs::read_to_string(paths.root.join("logs").join("mariadbd.stderr.log"))
+                    .unwrap_or_default();
+                let stderr = stderr.trim();
+                if let Some(lib) = missing_shared_library(stderr) {
+                    return Err(ProcessError::new(
+                        "MariaDB no puede arrancar: falta una librería del sistema",
+                        format!("{lib}: {stderr}"),
+                        library_hint(&lib),
+                    ));
+                }
+                let last = if last_line.trim().is_empty() && !stderr.is_empty() {
+                    stderr.lines().last().unwrap_or_default().to_string()
+                } else {
+                    last_line
+                };
                 Err(ProcessError::new(
                     "MariaDB no quedó lista",
                     format!(
-                        "MariaDB terminó durante el arranque (código de salida {code_s}); última línea del log: {last_line}"
+                        "MariaDB terminó durante el arranque (código de salida {code_s}); última línea del log: {last}"
                     ),
                     "revisa el error log; hostig db start tras corregir la causa",
                 ))
@@ -1331,4 +1348,44 @@ fn admin_shutdown(paths: &InstancePaths, port: u16, version: &str, data_dir: &Pa
         .stderr(Stdio::null())
         .status();
     Ok(())
+}
+
+/// `error while loading shared libraries: libcrypt.so.1: cannot open ...` → `libcrypt.so.1`.
+pub(crate) fn missing_shared_library(stderr: &str) -> Option<String> {
+    let marker = "error while loading shared libraries: ";
+    let start = stderr.find(marker)? + marker.len();
+    let rest = &stderr[start..];
+    let end = rest.find(':').unwrap_or(rest.len());
+    let lib = rest[..end].trim();
+    (!lib.is_empty()).then(|| lib.to_string())
+}
+
+/// Qué instalar según la librería (bintar de MariaDB en Linux; ver catálogo).
+pub(crate) fn library_hint(lib: &str) -> String {
+    let package = if lib.starts_with("libcrypt.so.1") {
+        "libxcrypt-compat (Fedora, Arch, openSUSE) o libcrypt1 (Debian, Ubuntu)"
+    } else if lib.starts_with("libsystemd") {
+        "libsystemd0 (Debian, Ubuntu) o systemd-libs (Fedora, Arch)"
+    } else if lib.starts_with("libaio") {
+        "libaio1 / libaio1t64 (Debian, Ubuntu) o libaio (Fedora, Arch)"
+    } else if lib.starts_with("libncurses") || lib.starts_with("libtinfo") {
+        "libncurses (o ncurses-compat-libs en Fedora)"
+    } else {
+        "el paquete de tu distribución que la contenga"
+    };
+    format!("instala {package} con el gestor de paquetes del sistema y vuelve a arrancar")
+}
+
+#[cfg(test)]
+mod missing_library_tests {
+    use super::*;
+
+    #[test]
+    fn detecta_libreria_que_falta_y_sugiere_paquete() {
+        let stderr = "/x/bin/mariadbd: error while loading shared libraries: libcrypt.so.1: cannot open shared object file: No such file or directory";
+        let lib = missing_shared_library(stderr).unwrap();
+        assert_eq!(lib, "libcrypt.so.1");
+        assert!(library_hint(&lib).contains("libxcrypt-compat"));
+        assert!(missing_shared_library("arranque normal").is_none());
+    }
 }

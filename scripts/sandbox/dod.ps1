@@ -147,6 +147,17 @@ try {
 }
 
 # --- 2. stop ----------------------------------------------------------------
+# Datos de usuario que volcar: así el punto no depende del esquema `test` que
+# crea mariadb-install-db en Windows (en Linux no se crea).
+try {
+    $client = Get-ChildItem -Path (Join-Path $data 'runtimes\mariadb') -Recurse -Filter mariadb.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -like '*\bin' } | Select-Object -First 1 -ExpandProperty FullName
+    $admin = Get-ChildItem -Path (Join-Path $data 'instances') -Recurse -Filter admin.cnf -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+    if ($client -and $admin) {
+        & $client "--defaults-extra-file=$admin" -e "CREATE DATABASE IF NOT EXISTS hostig_dod; CREATE TABLE IF NOT EXISTS hostig_dod.t (id INT PRIMARY KEY); REPLACE INTO hostig_dod.t VALUES (1);"
+    }
+} catch { Write-Host "aviso: no se pudieron crear datos de prueba: $($_.Exception.Message)" }
 try {
     # El id de la instancia no es fijo (p. ej. mariadb-11.4): se busca el error.log.
     $errorLog = Get-ChildItem -Path (Join-Path $data 'instances') -Recurse -Filter error.log -ErrorAction SilentlyContinue |
@@ -241,11 +252,25 @@ try {
             }
             Write-Host 'No se pudo pulsar Arrancar automáticamente. Púlsalo en la ventana de Hostig; se espera hasta 10 minutos.' -ForegroundColor Yellow
         }
-        $up = Wait-Until {
+        $upCheck = {
             $s = Get-StackStatus
             if ($s -and ($s.apache.state -eq 'failed' -or $s.php.state -eq 'failed' -or $s.mariadb.state -eq 'failed')) { throw "el arranque desde la ventana falló: $($s | ConvertTo-Json -Compress -Depth 4)" }
             $s -and $s.apache.state -eq 'running' -and $s.mariadb.state -eq 'running'
-        } 600
+        }
+        $startedCheck = {
+            $s = Get-StackStatus
+            $s -and ($s.mariadb.state -ne 'stopped' -or $s.apache.state -ne 'stopped')
+        }
+        # Un clic por UI Automation justo cuando WebView2 termina de cargar a veces
+        # no llega a la página: si en 45 s nada ha empezado, se pulsa otra vez.
+        if ($clicked) {
+            for ($retry = 1; $retry -le 2; $retry++) {
+                if (Wait-Until $startedCheck 45) { break }
+                Write-Host "El clic en Arrancar no tuvo efecto; reintento $retry."
+                try { $null = Invoke-ArrancarEnVentana $window } catch { }
+            }
+        }
+        $up = Wait-Until $upCheck 600
         if (-not $up) {
             Add-Result '4' 'cerrar la ventana' 'FALLO' 'el stack no llegó a arrancar desde la ventana'
         } else {
