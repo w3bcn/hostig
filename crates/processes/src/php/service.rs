@@ -517,6 +517,19 @@ impl PhpService {
         for worker in &workers {
             self.clean_orphan(worker.port);
         }
+        // El stop no termina hasta que nadie escucha en los puertos del pool: si
+        // no, un start inmediato los encontraría ocupados.
+        let ports_deadline = Instant::now() + Duration::from_secs(5);
+        for worker in &workers {
+            while Instant::now() < ports_deadline
+                && !matches!(
+                    hostig_ports::check(worker.port, None),
+                    Ok(hostig_ports::PortState::Libre)
+                )
+            {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
         let deadline = Instant::now() + Duration::from_secs(15);
         for worker in &workers {
             while Instant::now() < deadline {

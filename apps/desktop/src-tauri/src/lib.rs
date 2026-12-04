@@ -236,6 +236,17 @@ pub fn run() {
             if let Some(dir) = webview_data_dir() {
                 builder = builder.data_directory(dir);
             }
+            // Sin GPU: la ventana es texto y botones, y así WebView2 no deja caché
+            // de shaders en %LOCALAPPDATA%\D3DSCache, fuera de la carpeta de datos
+            // (definición de hecho, punto 5). Se mantienen los valores por defecto
+            // de wry.
+            #[cfg(windows)]
+            {
+                builder = builder.additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                     --disable-gpu --disable-gpu-shader-disk-cache",
+                );
+            }
             builder.build()?;
             Ok(())
         })

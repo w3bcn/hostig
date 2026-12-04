@@ -198,6 +198,14 @@ fn run_install_db(
         )
     })?;
     if !status.success() {
+        let full = fs::read_to_string(&log_path).unwrap_or_default();
+        if let Some(lib) = super::service::missing_shared_library(&full) {
+            return Err(ProcessError::new(
+                "MariaDB no puede arrancar: falta una librería del sistema",
+                format!("{lib} (mariadb-install-db; ver {})", log_path.display()),
+                super::service::library_hint(&lib),
+            ));
+        }
         let tail: String = fs::read_to_string(&log_path)
             .unwrap_or_default()
             .lines()
