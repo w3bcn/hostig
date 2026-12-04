@@ -21,7 +21,7 @@ php_sha256=0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72
 # Saki Takamachi, gestora de la release de PHP 8.4 (php.net/gpg-keys.php).
 php_signer=0616E93D95AF471243E26761770426E17EBBB3DD
 release="php-${php_version}-linux-x86_64"
-extensions="bcmath,calendar,ctype,curl,dom,exif,fileinfo,filter,gd,iconv,mbstring,mysqli,mysqlnd,opcache,openssl,pdo,pdo_mysql,pdo_sqlite,phar,session,simplexml,sockets,sodium,sqlite3,tokenizer,xml,xmlreader,xmlwriter,zip,zlib"
+extensions="bcmath,calendar,ctype,curl,dom,exif,fileinfo,filter,gd,iconv,intl,mbstring,mysqli,mysqlnd,opcache,openssl,pdo,pdo_mysql,pdo_sqlite,phar,session,simplexml,sockets,sodium,sqlite3,tokenizer,xml,xmlreader,xmlwriter,zip,zlib"
 
 cd "$work"
 curl -fsSL --retry 4 -o spc.tar.gz \
@@ -57,6 +57,7 @@ cmp "$used" "php-${php_version}.tar.xz"
 
 "$spc" build:php "$extensions" \
   --build-cgi --build-fpm --build-cli \
+  --with-libs=libjpeg,freetype,libwebp \
   --dl-source-only --dl-no-alt --dl-parallel=4 \
   --with-config-file-path=/hostig-sin-php-ini \
   --with-config-file-scan-dir=/hostig-sin-php-ini \
@@ -65,3 +66,36 @@ cmp "$used" "php-${php_version}.tar.xz"
 cmp "$used" "php-${php_version}.tar.xz"
 
 ls -la buildroot/bin
+
+# Prefijo.
+prefix="$work/stage/$release"
+mkdir -p "$prefix/licenses"
+cp buildroot/bin/php-cgi buildroot/bin/php-fpm buildroot/bin/php "$prefix/"
+"$spc" dump-license --for-extensions="$extensions" --dump-dir="$prefix/licenses" --no-interaction \
+  || "$spc" dump-license --dump-dir="$prefix/licenses" --no-interaction
+# Qué fuentes se usaron exactamente (auditoría; ADR 0002/0009).
+(cd downloads && find . -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum) > "$prefix/licenses/SOURCES.sha256"
+cat > "$prefix/HOSTIG-BUILD.txt" <<INFO
+PHP $php_version para Linux x86_64 (estático), compilado por el CI de Hostig con
+static-php-cli $spc_version (binario oficial, SHA-256 $spc_sha256).
+Fuente de PHP: php.net, SHA-256 $php_sha256, firma PGP de $php_signer.
+Resto de dependencias: descargadas por spc solo desde fuente, sin espejos; sus
+SHA-256 en licenses/SOURCES.sha256. Licencias en licenses/ (spc dump-license).
+SAPIs: php-cgi (el que usa el supervisor), php-fpm y php (CLI).
+Extensiones compiladas dentro: $extensions
+INFO
+
+# Prueba de humo tras mover el prefijo.
+moved="$work/moved/$release"
+mkdir -p "$(dirname "$moved")"
+cp -a "$prefix" "$moved"
+"$moved/php-cgi" -v
+"$moved/php" -n -m
+"$moved/php" -n -r 'foreach (["mysqli","pdo_mysql","mbstring","openssl","curl","gd","intl","zip","opcache"] as $e) { if (!extension_loaded($e) && !extension_loaded("Zend OPcache")) { fwrite(STDERR, "falta $e\n"); exit(1); } } echo "extensiones OK\n";'
+"$moved/php" -n -r '$i = gd_info(); if (empty($i["JPEG Support"]) || empty($i["FreeType Support"])) { fwrite(STDERR, "gd sin JPEG o FreeType\n"); exit(1); } echo "gd OK\n";'
+echo '<?php echo "ok-cgi";' | "$moved/php-cgi" -n | grep -q ok-cgi
+
+cd "$work/stage"
+tar --owner=0 --group=0 --numeric-owner -czf "$out/$release.tar.gz" "$release"
+cd "$out"
+sha256sum "$release.tar.gz" | tee "$release.tar.gz.sha256"

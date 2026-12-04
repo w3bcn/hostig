@@ -45,6 +45,11 @@ jobs:
           # spc consulta la API de GitHub para las releases de las dependencias.
           GITHUB_TOKEN: ${{ github.token }}
         run: runtimes/linux/php/build.sh "$RUNNER_TEMP/php-work" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: php-linux-x86_64
+          path: out/
+          if-no-files-found: error
 
   publicar:
     if: github.event_name == 'workflow_dispatch' && inputs.publish
