@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # PHP para Linux x64 con static-php-cli fijado (fase 1b, ADR 0002).
+#
+# - static-php-cli 3.0.0, binario oficial fijado por SHA-256.
+# - Fuente de PHP de php.net verificado por nosotros (SHA-256 fijado + firma PGP
+#   del gestor de la release) y pasado a spc como fuente local: spc no lo descarga.
+# - Resto de dependencias: spc solo desde fuente (--dl-source-only), sin espejos
+#   alternativos (--dl-no-alt). Se archiva su lista de descargas y dump-license.
+# - Salen php-cgi (el que usa hoy el supervisor, igual que en Windows), php-fpm y
+#   php (CLI), estáticos.
+#
 # Uso: build.sh <carpeta_de_trabajo> <carpeta_de_salida>
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -8,6 +17,9 @@ out="$(mkdir -p "$2" && cd "$2" && pwd)"
 spc_version=3.0.0
 spc_sha256=13f09880a269adc39a84ee1ebe5f547026004734dbd9535b602f6edcdd0945a1
 php_version=8.4.28
+php_sha256=0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72
+release="php-${php_version}-linux-x86_64"
+extensions="bcmath,calendar,ctype,curl,dom,exif,fileinfo,filter,gd,iconv,mbstring,mysqli,mysqlnd,opcache,openssl,pdo,pdo_mysql,pdo_sqlite,phar,session,simplexml,sockets,sodium,sqlite3,tokenizer,xml,xmlreader,xmlwriter,zip,zlib"
 
 cd "$work"
 curl -fsSL --retry 4 -o spc.tar.gz \
@@ -16,7 +28,28 @@ echo "$spc_sha256  spc.tar.gz" | sha256sum -c -
 tar -xzf spc.tar.gz
 spc="$work/spc"
 chmod +x "$spc"
-"$spc" --version
-"$spc" list || true
-"$spc" help build 2>&1 | head -80 || true
-"$spc" help download 2>&1 | head -60 || true
+
+# Fuente de PHP verificado.
+curl -fsSL --retry 4 -o "php-${php_version}.tar.xz" "https://www.php.net/distributions/php-${php_version}.tar.xz"
+curl -fsSL --retry 4 -o "php-${php_version}.tar.xz.asc" "https://www.php.net/distributions/php-${php_version}.tar.xz.asc"
+echo "$php_sha256  php-${php_version}.tar.xz" | sha256sum -c -
+export GNUPGHOME="$(mktemp -d)"
+curl -fsSL --retry 4 https://www.php.net/distributions/php-keyring.gpg | gpg --batch --import 2>/dev/null
+status=$(gpg --batch --status-fd 1 --verify "php-${php_version}.tar.xz.asc" "php-${php_version}.tar.xz" 2>/dev/null || true)
+echo "$status" | grep -E "GOODSIG|VALIDSIG"
+signer=$(echo "$status" | awk '$2 == "VALIDSIG" { print $NF }')
+[ -n "$signer" ] || { echo "firma de PHP no válida" >&2; exit 1; }
+echo "firmado por la clave primaria $signer"
+tar -xJf "php-${php_version}.tar.xz"
+
+"$spc" doctor --auto-fix || true
+"$spc" build:php "$extensions" \
+  --build-cgi --build-fpm --build-cli \
+  --dl-source-only --dl-no-alt \
+  --dl-custom-local="php-src:$work/php-${php_version}" \
+  --dl-parallel=4 \
+  --with-config-file-path=/hostig-sin-php-ini \
+  --with-config-file-scan-dir=/hostig-sin-php-ini \
+  --no-interaction -v
+
+ls -la buildroot/bin
