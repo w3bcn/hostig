@@ -57,9 +57,11 @@ cmp "$used" "php-${php_version}.tar.xz"
 
 "$spc" build:php "$extensions" \
   --build-cgi --build-fpm --build-cli \
-  --no-download \
+  --dl-source-only --dl-no-alt --dl-parallel=4 \
   --with-config-file-path=/hostig-sin-php-ini \
   --with-config-file-scan-dir=/hostig-sin-php-ini \
   --no-interaction -v
+# La fuente con la que se compiló sigue siendo la verificada (spc no la sustituyó).
+cmp "$used" "php-${php_version}.tar.xz"
 
 ls -la buildroot/bin
