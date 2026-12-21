@@ -131,6 +131,9 @@ pub struct ApacheService {
     catalog: Catalog,
     settings: Mutex<ApacheSettings>,
     inner: Mutex<Inner>,
+    /// Arranque, parada y recarga por proyectos, de uno en uno: una parada no
+    /// debe cruzarse con una recarga del vigilante (que arrancaría otro Apache).
+    lifecycle: Mutex<()>,
 }
 
 impl ApacheService {
@@ -167,6 +170,7 @@ impl ApacheService {
                 last_request: None,
                 projects_signature: String::new(),
             }),
+            lifecycle: Mutex::new(()),
         })
     }
 
@@ -263,7 +267,10 @@ impl ApacheService {
         }
         let service = Arc::clone(self);
         thread::spawn(move || {
-            let result = service.run_start(&req);
+            let result = {
+                let _lifecycle = service.lifecycle.lock().expect("apache lifecycle");
+                service.run_start(&req)
+            };
             service.finish_start_job(&job_id, result);
         });
         self.job(&job.job_id)
@@ -295,7 +302,10 @@ impl ApacheService {
         let service = Arc::clone(self);
         let job_id = job_id_out.clone();
         thread::spawn(move || {
-            let result = service.run_stop();
+            let result = {
+                let _lifecycle = service.lifecycle.lock().expect("apache lifecycle");
+                service.run_stop()
+            };
             service.finish_stop_job(&job_id, result);
         });
         self.job(&job.job_id)
@@ -567,9 +577,14 @@ impl ApacheService {
     }
 
     fn run_stop(&self) -> Result<()> {
-        let (id, port, pid) = {
+        let (id, port, pid, https_port) = {
             let inner = self.inner.lock().expect("apache inner");
-            (inner.status.id.clone(), inner.status.port, inner.status.pid)
+            (
+                inner.status.id.clone(),
+                inner.status.port,
+                inner.status.pid,
+                inner.status.https_port,
+            )
         };
 
         // Hijos del padre (mpm_winnt: un worker) antes de pedir apagado.
@@ -592,7 +607,10 @@ impl ApacheService {
             let kids_alive = children_before
                 .iter()
                 .any(|&c| hostig_ipc::process_is_running(c));
-            let free = matches!(check_port(port, None), Ok(PortState::Libre));
+            let free = matches!(check_port(port, None), Ok(PortState::Libre))
+                && https_port
+                    .map(|p| matches!(check_port(p, None), Ok(PortState::Libre)))
+                    .unwrap_or(true);
             if !alive && !kids_alive && free {
                 return self.finish_stop(&id);
             }
@@ -627,7 +645,10 @@ impl ApacheService {
             let kids_alive = children_before
                 .iter()
                 .any(|&c| hostig_ipc::process_is_running(c));
-            let free = matches!(check_port(port, None), Ok(PortState::Libre));
+            let free = matches!(check_port(port, None), Ok(PortState::Libre))
+                && https_port
+                    .map(|p| matches!(check_port(p, None), Ok(PortState::Libre)))
+                    .unwrap_or(true);
             if !alive && !kids_alive && free {
                 return self.finish_stop(&id);
             }
@@ -696,10 +717,20 @@ impl ApacheService {
     /// se regenera la configuración y se reinicia Apache. PHP y MariaDB siguen.
     fn reload_if_projects_changed(&self) -> Result<()> {
         let current = crate::projects::signature(&crate::projects::list(&self.data_dir));
+        {
+            let inner = self.inner.lock().expect("apache inner");
+            if inner.stop_requested || current == inner.projects_signature {
+                return Ok(());
+            }
+        }
+        let _lifecycle = self.lifecycle.lock().expect("apache lifecycle");
+        // Con el turno ya tomado: una parada pedida mientras tanto gana.
         let (changed, request) = {
             let inner = self.inner.lock().expect("apache inner");
             (
-                current != inner.projects_signature,
+                !inner.stop_requested
+                    && matches!(inner.status.state, ApacheState::Running)
+                    && current != inner.projects_signature,
                 inner.last_request.clone(),
             )
         };

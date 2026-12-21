@@ -69,6 +69,24 @@ pub fn spawn_server(spec: &SpawnSpec) -> Result<SpawnedProcess> {
 
     #[cfg(windows)]
     let child = spawn_windows(&mut command, &spec.exe)?;
+    // El supervisor bloquea SIGTERM en todos sus hilos para esperarlo con sigwait
+    // (ADR 0011), y la máscara de señales se hereda a través de fork y exec. Sin
+    // desbloquearla, Apache y php-cgi ignorarían el SIGTERM de la parada normal y
+    // acabarían muertos por SIGKILL (Apache dejaba hijos huérfanos con el puerto).
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(|| {
+            // Solo llamadas async-signal-safe entre fork y exec.
+            let empty = nix::sys::signal::SigSet::empty();
+            nix::sys::signal::pthread_sigmask(
+                nix::sys::signal::SigmaskHow::SIG_SETMASK,
+                Some(&empty),
+                None,
+            )
+            .map_err(std::io::Error::from)
+        });
+    }
     #[cfg(not(windows))]
     let child = command.spawn().map_err(|error| {
         ProcessError::new(

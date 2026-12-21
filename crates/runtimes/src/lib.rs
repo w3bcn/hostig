@@ -11,7 +11,8 @@ pub use catalog::{host_arch, host_os, Catalog, RuntimeEntry, EMBEDDED_CATALOG};
 pub use download::DownloadTimeouts;
 pub use error::{Result, RuntimeError};
 pub use install::{
-    clean_tmp_runtimes, runtime_dir, verify_installed, InstallManifest, MANIFEST_NAME,
+    clean_tmp_runtimes, installed_matches, runtime_dir, verify_installed, InstallManifest,
+    MANIFEST_NAME,
 };
 pub use jobs::{JobState, JobStatus, ListedRuntime, RuntimeService, VerifyRow, MAX_FINISHED_JOBS};
 
