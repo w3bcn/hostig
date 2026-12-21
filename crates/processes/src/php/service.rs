@@ -956,7 +956,12 @@ fn worker_args(bind: &str, paths: &PhpPaths, member_id: &str) -> Vec<String> {
             "-d".into(),
             format!("opcache.cache_id={member_id}"),
             "-d".into(),
-            format!("opcache.file_cache={}", file_cache.display()),
+            // Entre comillas y con barras normales: una ruta corta (RUNNER~1) sin
+            // comillas rompe el análisis del valor (`~` es un operador del ini).
+            format!(
+                "opcache.file_cache=\"{}\"",
+                file_cache.display().to_string().replace('\\', "/")
+            ),
             "-d".into(),
             "opcache.file_cache_fallback=1".into(),
         ]);
