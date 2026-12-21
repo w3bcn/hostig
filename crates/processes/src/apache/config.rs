@@ -114,6 +114,14 @@ fn unix_additions(_paths: &ApachePaths, conf: String) -> String {
     conf
 }
 
+/// HTTPS: puerto y certificado de los sitios (servidor + CA) con su clave.
+#[derive(Debug, Clone)]
+pub struct HttpsParams {
+    pub port: u16,
+    pub cert: PathBuf,
+    pub key: PathBuf,
+}
+
 pub struct HealthDbParams<'a> {
     pub host: &'a str,
     pub port: u16,
@@ -137,6 +145,7 @@ pub fn regenerate_apache_config(
     php_ports: &[u16],
     db: &HealthDbParams<'_>,
     projects: &[Project],
+    https: Option<&HttpsParams>,
 ) -> Result<()> {
     paths.ensure_dirs()?;
     let members = php_ports
@@ -161,7 +170,16 @@ pub fn regenerate_apache_config(
         .replace("{{HOSTIG_DIR}}", &path_conf(&paths.hostig_dir))
         .replace("{{HEALTH_PHP}}", &path_conf(&paths.health_php))
         .replace("{{BALANCER_MEMBERS}}", &members)
-        .replace("{{PROJECT_VHOSTS}}", &project_vhosts(http_port, projects));
+        .replace(
+            "{{PROJECT_VHOSTS}}",
+            &project_vhosts(http_port, projects, None),
+        )
+        .replace(
+            "{{HTTPS}}",
+            &https
+                .map(|h| https_block(h, &paths.document_root, projects))
+                .unwrap_or_default(),
+        );
     let conf = unix_additions(paths, conf);
     fs::write(&paths.httpd_conf, conf.as_bytes())?;
 
@@ -196,36 +214,67 @@ pub fn regenerate_apache_config(
 /// Un VirtualHost por proyecto: `<nombre>.localhost` y sus subdominios
 /// (`www.<nombre>.localhost`). Mismas reglas de PHP que el sitio por defecto; el
 /// sitio por defecto sigue siendo el primero (el que atiende cualquier otro Host).
-fn project_vhosts(http_port: u16, projects: &[Project]) -> String {
+fn project_vhosts(port: u16, projects: &[Project], https: Option<&HttpsParams>) -> String {
     projects
         .iter()
-        .map(|p| {
-            let root = path_conf(&p.document_root);
-            let host = p.host();
-            format!(
-                "<VirtualHost 127.0.0.1:{http_port}>\n\
-                 \x20   ServerName {host}\n\
-                 \x20   ServerAlias *.{host}\n\
-                 \x20   DocumentRoot \"{root}\"\n\
-                 \x20   ProxyFCGIBackendType GENERIC\n\
-                 \x20   ProxyFCGISetEnvIf \"reqenv('SCRIPT_FILENAME') =~ m#^/+([a-zA-Z]:/.*)$#\" SCRIPT_FILENAME \"$1\"\n\
-                 \x20   ProxyFCGISetEnvIf \"reqenv('PATH_TRANSLATED') =~ m#^/+([a-zA-Z]:/.*)$#\" PATH_TRANSLATED \"$1\"\n\
-                 \x20   <Directory \"{root}\">\n\
-                 \x20       Options Indexes FollowSymLinks\n\
-                 \x20       AllowOverride All\n\
-                 \x20       Require all granted\n\
-                 \x20       DirectoryIndex index.php index.html\n\
-                 \x20       <FilesMatch \"(?i)\\.php$\">\n\
-                 \x20           <If \"-f %{{REQUEST_FILENAME}}\">\n\
-                 \x20               SetHandler \"proxy:balancer://php/\"\n\
-                 \x20           </If>\n\
-                 \x20       </FilesMatch>\n\
-                 \x20   </Directory>\n\
-                 </VirtualHost>\n"
-            )
-        })
+        .map(|p| vhost(port, Some(&p.host()), &p.document_root, https))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn vhost(port: u16, host: Option<&str>, root: &Path, https: Option<&HttpsParams>) -> String {
+    let root = path_conf(root);
+    let mut out = format!("<VirtualHost 127.0.0.1:{port}>\n");
+    if let Some(host) = host {
+        out.push_str(&format!(
+            "    ServerName {host}\n    ServerAlias *.{host}\n"
+        ));
+    } else {
+        out.push_str("    ServerName localhost\n");
+    }
+    if let Some(https) = https {
+        out.push_str(&format!(
+            "    SSLEngine on\n    SSLCertificateFile \"{}\"\n    SSLCertificateKeyFile \"{}\"\n",
+            path_conf(&https.cert),
+            path_conf(&https.key)
+        ));
+    }
+    out.push_str(&format!(
+        "    DocumentRoot \"{root}\"\n\
+         \x20   ProxyFCGIBackendType GENERIC\n\
+         \x20   ProxyFCGISetEnvIf \"reqenv('SCRIPT_FILENAME') =~ m#^/+([a-zA-Z]:/.*)$#\" SCRIPT_FILENAME \"$1\"\n\
+         \x20   ProxyFCGISetEnvIf \"reqenv('PATH_TRANSLATED') =~ m#^/+([a-zA-Z]:/.*)$#\" PATH_TRANSLATED \"$1\"\n\
+         \x20   <Directory \"{root}\">\n\
+         \x20       Options Indexes FollowSymLinks\n\
+         \x20       AllowOverride All\n\
+         \x20       Require all granted\n\
+         \x20       DirectoryIndex index.php index.html\n\
+         \x20       <FilesMatch \"(?i)\\.php$\">\n\
+         \x20           <If \"-f %{{REQUEST_FILENAME}}\">\n\
+         \x20               SetHandler \"proxy:balancer://php/\"\n\
+         \x20           </If>\n\
+         \x20       </FilesMatch>\n\
+         \x20   </Directory>\n\
+         </VirtualHost>\n"
+    ));
+    out
+}
+
+/// mod_ssl, el puerto HTTPS y los mismos sitios que en HTTP. El certificado de
+/// los sitios lleva todos los nombres (SAN), así que vale para cualquier vhost.
+fn https_block(https: &HttpsParams, default_root: &Path, projects: &[Project]) -> String {
+    let mut out = format!(
+        "LoadModule ssl_module modules/mod_ssl.so\n\
+         Listen 127.0.0.1:{port}\n\
+         SSLProtocol -all +TLSv1.2 +TLSv1.3\n\
+         SSLSessionCache none\n\
+         SSLHonorCipherOrder off\n\n",
+        port = https.port
+    );
+    out.push_str(&vhost(https.port, None, default_root, Some(https)));
+    out.push('\n');
+    out.push_str(&project_vhosts(https.port, projects, Some(https)));
+    out
 }
 
 fn path_conf(path: &Path) -> String {
@@ -258,6 +307,7 @@ mod tests {
                 password: "sec'ret",
             },
             &[],
+            None,
         )
         .unwrap();
         let conf = fs::read_to_string(&paths.httpd_conf).unwrap();
@@ -313,6 +363,11 @@ mod tests {
                 password: "x",
             },
             &projects,
+            Some(&HttpsParams {
+                port: 8443,
+                cert: dir.path().join("ca").join("sitios.crt"),
+                key: dir.path().join("ca").join("sitios.key"),
+            }),
         )
         .unwrap();
         let conf = fs::read_to_string(&paths.httpd_conf).unwrap();
@@ -327,5 +382,11 @@ mod tests {
         assert!(!conf[..default_at].contains("ServerName blog"));
         assert!(conf.contains("FilesMatch \"(?i)\\.php$\""));
         assert!(!conf.contains("{{"));
+        // HTTPS: mod_ssl, su puerto y los mismos sitios con SSLEngine.
+        assert!(conf.contains("LoadModule ssl_module modules/mod_ssl.so"));
+        assert!(conf.contains("Listen 127.0.0.1:8443"));
+        assert_eq!(conf.matches("<VirtualHost 127.0.0.1:8443>").count(), 3);
+        assert_eq!(conf.matches("SSLEngine on").count(), 3);
+        assert!(conf.contains("/ca/sitios.crt\""));
     }
 }

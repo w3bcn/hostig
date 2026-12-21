@@ -14,13 +14,16 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mkdir -p "$1" && cd "$1" && pwd)"
 out="$(mkdir -p "$2" && cd "$2" && pwd)"
 version=2.4.72
+# Sube cuando cambia el build y no la versión (2: mod_ssl con OpenSSL).
+release_build=2
 release="httpd-${version}-linux-x86_64"
 prefix="$work/stage/$release"
 deps="$work/deps"
 jobs="$(nproc)"
 
 fetch() { "$here/../fetch-verified.sh" "$1" "$work/src"; }
-for f in httpd-${version}.tar.gz apr-1.7.6.tar.bz2 apr-util-1.6.6.tar.bz2 pcre2-10.49.tar.bz2 expat-2.11.0.tar.bz2; do
+openssl=openssl-3.5.10
+for f in httpd-${version}.tar.gz ${openssl}.tar.gz apr-1.7.6.tar.bz2 apr-util-1.6.6.tar.bz2 pcre2-10.49.tar.bz2 expat-2.11.0.tar.bz2; do
   fetch "$f"
 done
 
@@ -34,6 +37,10 @@ export CFLAGS="-O2 -fPIC"
   && make -j"$jobs" && make install)
 (cd expat-2.11.0 && ./configure --prefix="$deps" --disable-shared --enable-static \
   --without-docbook --without-examples --without-tests && make -j"$jobs" && make install)
+
+# OpenSSL estática y con PIC: va dentro de mod_ssl.so (no viaja libssl aparte).
+(cd "$openssl" && ./Configure linux-x86_64 no-shared no-tests no-docs no-apps -fPIC \
+  --prefix="$deps" --libdir=lib && make -j"$jobs" && make install_sw)
 
 # APR y APR-util dentro del árbol de httpd (--with-included-apr).
 rm -rf "httpd-${version}/srclib/apr" "httpd-${version}/srclib/apr-util"
@@ -51,7 +58,8 @@ cd "httpd-${version}"
   --enable-proxy --enable-proxy-fcgi --enable-proxy-balancer \
   --enable-slotmem-shm --enable-lbmethod-byrequests \
   --enable-rewrite --enable-headers --enable-expires --enable-deflate \
-  --disable-ssl --disable-md --disable-http2 --disable-proxy-http2 \
+  --enable-ssl=shared --with-ssl="$deps" \
+  --disable-md --disable-http2 --disable-proxy-http2 \
   --disable-brotli --disable-proxy-html --disable-xml2enc --disable-lua \
   --disable-ldap --disable-authnz-ldap
 make -j"$jobs"
@@ -81,12 +89,13 @@ cp srclib/apr-util/NOTICE "$prefix/licenses/apr-util-NOTICE"
 cp "$work/src/pcre2-10.49/LICENCE.md" "$prefix/licenses/pcre2-LICENCE.md" 2>/dev/null \
   || cp "$work/src/pcre2-10.49/LICENCE" "$prefix/licenses/pcre2-LICENCE"
 cp "$work/src/expat-2.11.0/COPYING" "$prefix/licenses/expat-COPYING"
+cp "$work/src/$openssl/LICENSE.txt" "$prefix/licenses/openssl-LICENSE.txt"
 cp "$here/../sources.txt" "$prefix/licenses/SOURCES.txt"
 cat > "$prefix/HOSTIG-BUILD.txt" <<INFO
 Apache httpd $version para Linux x86_64, compilado por el CI de Hostig desde el
 fuente oficial de la ASF (verificado por SHA-256 y PGP; ver licenses/SOURCES.txt).
 APR 1.7.6 y APR-util 1.6.6 incluidos; PCRE2 10.49 y expat 2.11.0 enlazados estáticos.
-Sin mod_ssl, mod_md ni mod_http2. MPM event. glibc mínima: la del contenedor de
+mod_ssl con OpenSSL 3.5.10 estática. Sin mod_md ni mod_http2. MPM event. glibc mínima: la del contenedor de
 compilación ($(ldd --version | head -1)).
 INFO
 
@@ -122,6 +131,7 @@ LoadModule mime_module modules/mod_mime.so
 LoadModule log_config_module modules/mod_log_config.so
 LoadModule setenvif_module modules/mod_setenvif.so
 LoadModule alias_module modules/mod_alias.so
+LoadModule ssl_module modules/mod_ssl.so
 ServerName localhost
 DocumentRoot "$work"
 PidFile "$work/smoke.pid"

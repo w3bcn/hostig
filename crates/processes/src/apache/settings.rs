@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Windows: ZIP de Apache Lounge. Linux: build del CI desde el fuente de la ASF.
 pub const DEFAULT_APACHE_VERSION: &str = "2.4.72";
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
+pub const DEFAULT_HTTPS_PORT: u16 = 8443;
 pub const DEFAULT_BACKOFF_SECS: [u64; 5] = [1, 2, 4, 8, 16];
 pub const DEFAULT_BACKOFF_WINDOW_SECS: u64 = 600;
 pub const DEFAULT_MAX_RESTARTS: u32 = 5;
@@ -19,6 +20,8 @@ pub struct ApacheSettings {
     pub version: String,
     #[serde(default = "default_http_port")]
     pub http_port: u16,
+    #[serde(default = "default_https_port")]
+    pub https_port: u16,
     #[serde(default = "default_backoff")]
     pub backoff_secs: Vec<u64>,
     #[serde(default = "default_backoff_window")]
@@ -36,6 +39,9 @@ fn default_version() -> String {
 }
 fn default_http_port() -> u16 {
     DEFAULT_HTTP_PORT
+}
+fn default_https_port() -> u16 {
+    DEFAULT_HTTPS_PORT
 }
 fn default_backoff() -> Vec<u64> {
     DEFAULT_BACKOFF_SECS.to_vec()
@@ -58,6 +64,7 @@ impl Default for ApacheSettings {
         Self {
             version: DEFAULT_APACHE_VERSION.into(),
             http_port: DEFAULT_HTTP_PORT,
+            https_port: DEFAULT_HTTPS_PORT,
             backoff_secs: DEFAULT_BACKOFF_SECS.to_vec(),
             backoff_window_secs: DEFAULT_BACKOFF_WINDOW_SECS,
             max_restarts: DEFAULT_MAX_RESTARTS,

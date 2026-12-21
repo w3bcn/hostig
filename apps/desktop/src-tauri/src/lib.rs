@@ -176,6 +176,39 @@ fn blocking_trabajo(job_id: String) -> UiResult {
     )?)
 }
 
+/// Ejecuta `hostig https <accion>` y devuelve su JSON de stdout.
+fn cli_https(action: &str) -> UiResult {
+    let layout = layout()?;
+    ensure_supervisor(&layout)?;
+    let mut command = Command::new(cli_path()?);
+    command.args(["https", action]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command.output().map_err(|error| {
+        UiError::new(
+            "no se pudo lanzar la CLI de Hostig",
+            error.to_string(),
+            "comprueba que hostig está junto a la aplicación",
+        )
+    })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+        .ok_or_else(|| {
+            UiError::new(
+                "la CLI no devolvió el estado del HTTPS",
+                String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                "prueba hostig https status en una terminal",
+            )
+        })
+}
+
 fn blocking_proyectos() -> UiResult {
     let layout = layout()?;
     if Client::status(&layout).is_err() {
@@ -276,6 +309,21 @@ async fn trabajo(job_id: String) -> UiResult {
 }
 
 #[tauri::command]
+async fn https_estado() -> UiResult {
+    off_ui(|| cli_https("status")).await
+}
+
+#[tauri::command]
+async fn confiar_ca() -> UiResult {
+    off_ui(|| cli_https("trust")).await
+}
+
+#[tauri::command]
+async fn quitar_ca() -> UiResult {
+    off_ui(|| cli_https("untrust")).await
+}
+
+#[tauri::command]
 async fn proyectos() -> UiResult {
     off_ui(blocking_proyectos).await
 }
@@ -309,7 +357,10 @@ pub fn run() {
             trabajo,
             proyectos,
             crear_proyecto,
-            abrir
+            abrir,
+            https_estado,
+            confiar_ca,
+            quitar_ca
         ])
         .setup(|app| {
             let mut builder = tauri::WebviewWindowBuilder::new(

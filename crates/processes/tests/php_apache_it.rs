@@ -223,6 +223,49 @@ fn http_body_host_eventually(
     }
 }
 
+/// GET por HTTPS validando la cadena contra la CA de Hostig y el nombre `host`
+/// (como haría un navegador que confía en la CA).
+fn https_body(
+    port: u16,
+    ca_pem: &Path,
+    host: &str,
+    path: &str,
+) -> std::result::Result<String, String> {
+    use std::sync::Arc as StdArc;
+    let mut roots = rustls::RootCertStore::empty();
+    let pem = std::fs::read(ca_pem).map_err(|e| e.to_string())?;
+    for cert in rustls_pemfile::certs(&mut pem.as_slice()) {
+        roots
+            .add(cert.map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    }
+    // ring basta para el test (sin poscuántica); aws-lc pediría cmake/nasm en CI.
+    #[allow(deprecated)]
+    let provider = StdArc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name =
+        rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
+    let mut conn =
+        rustls::ClientConnection::new(StdArc::new(config), name).map_err(|e| e.to_string())?;
+    let mut sock = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    let mut tls = rustls::Stream::new(&mut conn, &mut sock);
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    tls.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    match tls.read_to_end(&mut buf) {
+        Ok(_) => {}
+        // Apache cierra sin close_notify a veces: lo leído vale.
+        Err(e) if !buf.is_empty() || e.kind() == std::io::ErrorKind::UnexpectedEof => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
 fn http_body(port: u16, path: &str) -> (u16, String) {
     let (code, raw) = http_get(port, path);
     let body = raw
@@ -246,6 +289,8 @@ fn make_stack(data: &Path) -> Arc<StackService> {
     .unwrap();
     apache
         .set_settings_for_tests(ApacheSettings {
+            // Cada test con su HTTPS: en paralelo todos querrían el 8443.
+            https_port: free_port(),
             start_total_secs: 60,
             health_interval_secs: 1,
             ..ApacheSettings::default()
@@ -682,6 +727,8 @@ fn proyectos_en_su_dominio_localhost() {
     if skip_unless_windows() {
         return;
     }
+    // Cuenta reinicios de PHP: sin otros tests de pila en paralelo.
+    let _guard = test_lock();
     allow_job_for_tests();
     let tmp = data_dir();
     ensure_stack_runtimes(tmp.path());
@@ -769,6 +816,37 @@ fn proyectos_en_su_dominio_localhost() {
     let report = stack.projects();
     let names: Vec<_> = report.projects.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["blog", "tienda"]);
+
+    // 4. HTTPS con la CA de Hostig: el certificado vale para cada proyecto.
+    let apache = stack.apache.status();
+    match apache.https_port {
+        Some(https) => {
+            let ca = tmp.path().join("ca").join("hostig-ca.crt");
+            for (host, expect) in [
+                ("blog.localhost", "<h1>blog</h1>"),
+                ("www.blog.localhost", "<h1>blog</h1>"),
+                ("tienda.localhost", "LARAVEL-PUBLIC"),
+                ("localhost", "Hostig"),
+            ] {
+                let body = https_body(https, &ca, host, "/")
+                    .unwrap_or_else(|e| panic!("https {host}: {e}"));
+                assert!(body.starts_with("HTTP/1.1 200"), "https {host}: {body}");
+                assert!(body.contains(expect), "https {host}: {body}");
+            }
+            assert_eq!(
+                report.projects[0].https_url.as_deref(),
+                Some(format!("https://blog.localhost:{https}/").as_str())
+            );
+        }
+        None => {
+            // Solo el build de Linux anterior a mod_ssl puede quedarse sin HTTPS.
+            let why = apache.https_error.unwrap_or_default();
+            assert!(
+                cfg!(not(windows)) && why.contains("mod_ssl"),
+                "sin HTTPS: {why}"
+            );
+        }
+    }
     assert_eq!(report.projects[0].database.as_deref(), Some("blog"));
     assert!(report.projects[1].public_dir);
 

@@ -11,7 +11,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::apache::config::{
-    find_server_root, httpd_in, regenerate_apache_config, ApachePaths, HealthDbParams,
+    find_server_root, httpd_in, regenerate_apache_config, ApachePaths, HealthDbParams, HttpsParams,
     DEFAULT_APACHE_ID,
 };
 use crate::apache::settings::{ApacheSettings, DEFAULT_APACHE_VERSION, DEFAULT_HTTP_PORT};
@@ -51,6 +51,12 @@ pub struct ApacheStatus {
     pub port: u16,
     pub pid: Option<u32>,
     pub error: Option<String>,
+    /// Puerto HTTPS si está activo.
+    #[serde(default)]
+    pub https_port: Option<u16>,
+    /// Por qué no hay HTTPS (p. ej. el runtime no trae mod_ssl).
+    #[serde(default)]
+    pub https_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -150,6 +156,8 @@ impl ApacheService {
                     port: DEFAULT_HTTP_PORT,
                     pid: None,
                     error: None,
+                    https_port: None,
+                    https_error: None,
                 },
                 child: None,
                 jobs: std::collections::HashMap::new(),
@@ -360,10 +368,32 @@ impl ApacheService {
                 "usa Windows o Linux",
             ));
         }
-        self.run_start_impl(request)
+        match self.run_start_impl(request, true) {
+            Ok(pid) => Ok(pid),
+            // Si con HTTPS no arranca (puerto tomado justo entonces, mod_ssl que
+            // no carga…), se arranca solo con HTTP: la web sigue disponible y la
+            // causa del HTTPS queda en el estado.
+            Err(error)
+                if error.cause.contains("terminó durante el arranque")
+                    && self
+                        .inner
+                        .lock()
+                        .expect("apache inner")
+                        .status
+                        .https_port
+                        .is_some() =>
+            {
+                let pid = self.run_start_impl(request, false)?;
+                let mut inner = self.inner.lock().expect("apache inner");
+                inner.status.https_port = None;
+                inner.status.https_error = Some(format!("{}: {}", error.message, error.cause));
+                Ok(pid)
+            }
+            Err(error) => Err(error),
+        }
     }
 
-    fn run_start_impl(&self, request: &ApacheStartRequest) -> Result<u32> {
+    fn run_start_impl(&self, request: &ApacheStartRequest, try_https: bool) -> Result<u32> {
         let settings = self.settings();
         let port = request.http_port.unwrap_or(settings.http_port);
         if request.php_ports.is_empty() {
@@ -381,6 +411,20 @@ impl ApacheService {
         let projects = crate::projects::list(&self.data_dir);
         self.inner.lock().expect("apache inner").projects_signature =
             crate::projects::signature(&projects);
+        let https = match self.prepare_https(&server_root, &projects, try_https) {
+            Ok(https) => {
+                let mut inner = self.inner.lock().expect("apache inner");
+                inner.status.https_port = Some(https.port);
+                inner.status.https_error = None;
+                Some(https)
+            }
+            Err(error) => {
+                let mut inner = self.inner.lock().expect("apache inner");
+                inner.status.https_port = None;
+                inner.status.https_error = Some(format!("{}: {}", error.message, error.cause));
+                None
+            }
+        };
         regenerate_apache_config(
             &paths,
             &server_root,
@@ -393,6 +437,7 @@ impl ApacheService {
                 password: &request.db_password,
             },
             &projects,
+            https.as_ref(),
         )?;
 
         let mut args = vec![
@@ -443,6 +488,61 @@ impl ApacheService {
             error
         })?;
         Ok(pid)
+    }
+
+    /// HTTPS si el runtime trae mod_ssl y hay un puerto libre en 8443-8459. Sin
+    /// HTTPS, Apache arranca igual con HTTP y la causa queda en el estado.
+    fn prepare_https(
+        &self,
+        server_root: &Path,
+        projects: &[crate::projects::Project],
+        enabled: bool,
+    ) -> Result<HttpsParams> {
+        if !enabled {
+            let previous = self
+                .inner
+                .lock()
+                .expect("apache inner")
+                .status
+                .https_error
+                .clone();
+            return Err(ProcessError::new(
+                "HTTPS desactivado en este arranque",
+                previous.unwrap_or_else(|| "Apache no arrancó con HTTPS".into()),
+                "revisa el error log de Apache",
+            ));
+        }
+        if !server_root.join("modules").join("mod_ssl.so").is_file() {
+            return Err(ProcessError::new(
+                "HTTPS no disponible",
+                "este build de Apache no trae mod_ssl",
+                "actualiza Hostig: los runtimes con mod_ssl llegan con la fase 2",
+            ));
+        }
+        // Tras un reinicio por proyectos nuevos, el mismo puerto que antes.
+        let preferred = self
+            .inner
+            .lock()
+            .expect("apache inner")
+            .status
+            .https_port
+            .unwrap_or_else(|| self.settings().https_port);
+        // El preferido si está libre (aunque esté fuera del rango, p. ej. en los
+        // tests); si no, el primero libre de 8443-8459.
+        let port = if matches!(check_port(preferred, None), Ok(PortState::Libre)) {
+            preferred
+        } else {
+            suggest(preferred, ranges::HTTPS.clone()).map_err(|error| {
+                ProcessError::new(
+                    "HTTPS sin puerto libre",
+                    error.to_string(),
+                    "libera un puerto en 8443-8459",
+                )
+            })?
+        };
+        let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
+        let (cert, key) = crate::tls::ensure_site_cert(&self.data_dir, &names)?;
+        Ok(HttpsParams { port, cert, key })
     }
 
     fn poll_child_exited(&self, pid: u32) -> Option<Option<i32>> {

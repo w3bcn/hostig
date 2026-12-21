@@ -10,6 +10,7 @@ pub mod projects;
 mod registry;
 mod spawn;
 pub mod stack;
+pub mod tls;
 mod vc;
 
 pub use error::{ProcessError, Result};

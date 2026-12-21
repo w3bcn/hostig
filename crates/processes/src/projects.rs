@@ -35,6 +35,14 @@ impl Project {
         format!("{}.localhost", self.name)
     }
 
+    pub fn https_url(&self, https_port: u16) -> String {
+        if https_port == 443 {
+            format!("https://{}/", self.host())
+        } else {
+            format!("https://{}:{https_port}/", self.host())
+        }
+    }
+
     pub fn url(&self, http_port: u16) -> String {
         if http_port == 80 {
             format!("http://{}/", self.host())

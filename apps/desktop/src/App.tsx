@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Https from "./Https";
 import Proyectos, { abrir } from "./Proyectos";
 
 // Ventana: estado, arrancar, parar, proyectos (fase 2) y última causa.
@@ -76,6 +77,7 @@ export default function App() {
   const [accion, setAccion] = useState<Accion | null>(null);
   const [causa, setCausa] = useState<UiError | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [confiada, setConfiada] = useState<boolean | null>(null);
   const vivo = useRef(true);
 
   const refrescar = useCallback(async () => {
@@ -228,7 +230,9 @@ export default function App() {
           {aviso ? <span className="text-sm text-emerald-300">{aviso}</span> : null}
         </section>
 
-        <Proyectos enMarcha={todoEnMarcha} />
+        <Proyectos enMarcha={todoEnMarcha} confiada={confiada} />
+
+        <Https enMarcha={todoEnMarcha} onCambio={setConfiada} />
 
         <section className="rounded-xl bg-slate-900 p-4 ring-1 ring-slate-800">
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">Última causa</h2>
