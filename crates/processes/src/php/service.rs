@@ -426,7 +426,12 @@ impl PhpService {
 
         let deadline = Instant::now() + settings.start_total();
         for worker in &workers {
-            wait_port_ready(worker.port, worker.pid, deadline)?;
+            wait_port_ready(
+                worker.port,
+                worker.pid,
+                deadline,
+                &startup_logs(&paths, &worker.id),
+            )?;
         }
 
         let mut inner = self.inner.lock().expect("php inner");
@@ -455,12 +460,7 @@ impl PhpService {
         let spec = SpawnSpec {
             id: member_id.clone(),
             exe: php_cgi.to_path_buf(),
-            args: vec![
-                "-b".into(),
-                bind,
-                "-c".into(),
-                paths.php_ini.display().to_string(),
-            ],
+            args: worker_args(&bind, paths, &member_id),
             path_dirs: vec![php_root.to_path_buf()],
             current_dir: Some(php_root.to_path_buf()),
             port,
@@ -684,7 +684,12 @@ impl PhpService {
             &version,
         )?;
         let deadline = Instant::now() + settings.start_total();
-        wait_port_ready(worker.port, worker.pid, deadline)?;
+        wait_port_ready(
+            worker.port,
+            worker.pid,
+            deadline,
+            &startup_logs(&paths, &worker.id),
+        )?;
         let mut inner = self.inner.lock().expect("php inner");
         if inner.stop_requested {
             // El stop ya se llevó la lista de workers: este se para aquí mismo.
@@ -799,7 +804,31 @@ fn free_port_from_orphan(port: u16, php_cgi: &Path) {
     }
 }
 
-fn wait_port_ready(port: u16, pid: Option<u32>, deadline: Instant) -> Result<()> {
+/// Logs donde php-cgi deja el motivo de un arranque fallido.
+fn startup_logs(paths: &PhpPaths, member_id: &str) -> Vec<PathBuf> {
+    vec![
+        paths
+            .root
+            .join("logs")
+            .join(format!("{member_id}.stderr.log")),
+        paths.error_log.clone(),
+    ]
+}
+
+/// Últimas líneas no vacías de los logs, para el mensaje de error.
+fn logs_tail(logs: &[PathBuf], lines: usize) -> String {
+    let mut out = Vec::new();
+    for log in logs {
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        for line in &all[all.len().saturating_sub(lines)..] {
+            out.push(line.trim().to_string());
+        }
+    }
+    out.join(" | ")
+}
+
+fn wait_port_ready(port: u16, pid: Option<u32>, deadline: Instant, logs: &[PathBuf]) -> Result<()> {
     while Instant::now() < deadline {
         // Primero el puerto: un relevo puede empezar a atender (Apache ya le manda
         // peticiones) y, con un cupo pequeño, reciclarse antes de la siguiente
@@ -810,11 +839,19 @@ fn wait_port_ready(port: u16, pid: Option<u32>, deadline: Instant) -> Result<()>
         }
         if let Some(pid) = pid {
             if !hostig_ipc::process_is_running(pid) {
-                return Err(ProcessError::new(
-                    "PHP no quedó listo",
+                let tail = logs_tail(logs, 3);
+                let cause = if tail.is_empty() {
                     format!(
                         "PHP terminó durante el arranque; php-cgi en 127.0.0.1:{port} ya no está vivo"
-                    ),
+                    )
+                } else {
+                    format!(
+                        "PHP terminó durante el arranque; php-cgi en 127.0.0.1:{port} ya no está vivo. Log: {tail}"
+                    )
+                };
+                return Err(ProcessError::new(
+                    "PHP no quedó listo",
+                    cause,
                     "revisa php_error.log; hostig start tras corregir",
                 ));
             }
@@ -898,6 +935,38 @@ fn port_busy_error(port: u16, state: &PortState) -> ProcessError {
         format!("puerto {port}: {who}"),
         action,
     )
+}
+
+/// Argumentos de cada php-cgi del pool. En Windows cada proceso es independiente
+/// y OPcache intenta adjuntarse a la memoria compartida de otro php-cgi; con ASLR
+/// eso es un error fatal al arrancar. Cada miembro lleva su `opcache.cache_id`, y
+/// la caché en disco con `file_cache_fallback` cubre el caso en que aun así no
+/// pueda adjuntarse (en vez de morir).
+fn worker_args(bind: &str, paths: &PhpPaths, member_id: &str) -> Vec<String> {
+    let mut args = vec![
+        "-b".into(),
+        bind.to_string(),
+        "-c".into(),
+        paths.php_ini.display().to_string(),
+    ];
+    if cfg!(windows) {
+        let file_cache = paths.root.join("opcache");
+        let _ = std::fs::create_dir_all(&file_cache);
+        args.extend([
+            "-d".into(),
+            format!("opcache.cache_id={member_id}"),
+            "-d".into(),
+            // Entre comillas y con barras normales: una ruta corta (RUNNER~1) sin
+            // comillas rompe el análisis del valor (`~` es un operador del ini).
+            format!(
+                "opcache.file_cache=\"{}\"",
+                file_cache.display().to_string().replace('\\', "/")
+            ),
+            "-d".into(),
+            "opcache.file_cache_fallback=1".into(),
+        ]);
+    }
+    args
 }
 
 fn load_php_settings(data_dir: &Path) -> Result<PhpSettings> {

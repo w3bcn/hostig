@@ -36,6 +36,18 @@ extension=sodium
 extension=pdo_sqlite
 extension=sqlite3
 extension=sockets
+zend_extension=opcache
+
+[opcache]
+; Caché de código: acelera PHP sin perder la edición en caliente (revalida en
+; cada petición: lo que guardas se ve al recargar).
+opcache.enable=1
+opcache.enable_cli=0
+opcache.memory_consumption=64
+opcache.interned_strings_buffer=16
+opcache.max_accelerated_files=20000
+opcache.validate_timestamps=1
+opcache.revalidate_freq=0
 
 file_uploads=On
 upload_max_filesize=64M

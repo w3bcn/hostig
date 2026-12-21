@@ -614,7 +614,7 @@ fn extensiones_de_wordpress_y_laravel_cargadas() {
     std::fs::write(
         www.join("ext.php"),
         b"<?php $e = ['pdo_mysql','mysqli','mbstring','openssl','curl','fileinfo','gd','intl','zip','exif','sodium','pdo_sqlite','sqlite3','sockets','bcmath','ctype','dom','xml','tokenizer'];\n\
-echo 'FALTAN=' . implode(',', array_filter($e, fn($x) => !extension_loaded($x))) . '|TZ=' . date_default_timezone_get();\n",
+echo 'FALTAN=' . implode(',', array_filter($e, fn($x) => !extension_loaded($x))) . '|TZ=' . date_default_timezone_get() . '|OPCACHE=' . (function_exists('opcache_get_status') && opcache_get_status(false) ? 'on' : 'off');\n",
     )
     .unwrap();
 
@@ -630,6 +630,7 @@ echo 'FALTAN=' . implode(',', array_filter($e, fn($x) => !extension_loaded($x)))
         "PHP avisó al cargar extensiones: {body}"
     );
     assert!(!body.contains("TZ=|"), "sin zona horaria: {body}");
+    assert!(body.contains("OPCACHE=on"), "OPcache desactivada: {body}");
 
     stop_stack(&stack);
 }
