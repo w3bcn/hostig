@@ -31,6 +31,11 @@ extension=fileinfo
 extension=gd
 extension=intl
 extension=zip
+extension=exif
+extension=sodium
+extension=pdo_sqlite
+extension=sqlite3
+extension=sockets
 
 file_uploads=On
 upload_max_filesize=64M

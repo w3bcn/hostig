@@ -8,9 +8,9 @@ Los instaladores están en la [pre-release de GitHub](https://github.com/w3bcn/h
 
 | Sistema | Archivo | Cómo |
 |---|---|---|
-| Windows | `Hostig_0.1.0_x64-setup.exe` | Doble clic. Se instala solo para tu usuario en `%LOCALAPPDATA%\Hostig`. Como aún no está firmado, SmartScreen avisa: «Más información» → «Ejecutar de todas formas». |
-| Ubuntu / Debian | `Hostig_0.1.0_amd64.deb` | `sudo apt install ./Hostig_0.1.0_amd64.deb` |
-| Fedora | `Hostig-0.1.0-1.x86_64.rpm` | `sudo dnf install ./Hostig-0.1.0-1.x86_64.rpm` |
+| Windows | `Hostig_0.1.1_x64-setup.exe` | Doble clic. Se instala solo para tu usuario en `%LOCALAPPDATA%\Hostig`. Como aún no está firmado, SmartScreen avisa: «Más información» → «Ejecutar de todas formas». |
+| Ubuntu / Debian | `Hostig_0.1.1_amd64.deb` | `sudo apt install ./Hostig_0.1.1_amd64.deb` |
+| Fedora | `Hostig-0.1.1-1.x86_64.rpm` | `sudo dnf install ./Hostig-0.1.1-1.x86_64.rpm` |
 
 En Linux, Apache no arranca como root: usa tu usuario normal.
 
