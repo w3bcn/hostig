@@ -80,6 +80,32 @@ pub fn extension_dir(php_root: &Path) -> PathBuf {
     php_root.join("ext")
 }
 
+/// Zona horaria para `date.timezone`. `auto` (o vacío) toma la del sistema; un
+/// nombre que no parezca IANA (va sin comillas al php.ini) cae a UTC.
+pub fn resolve_timezone(setting: &str) -> String {
+    let setting = setting.trim();
+    let wanted = if setting.is_empty() || setting.eq_ignore_ascii_case("auto") {
+        iana_time_zone::get_timezone().unwrap_or_default()
+    } else {
+        setting.to_string()
+    };
+    if is_iana_name(&wanted) {
+        wanted
+    } else {
+        "UTC".into()
+    }
+}
+
+fn is_iana_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+        && !name.starts_with('/')
+        && !name.contains("..")
+}
+
 /// Regenera php.ini desde la plantilla. Siempre escribe la salida del generador.
 pub fn regenerate_php_ini(paths: &PhpPaths, php_root: &Path, timezone: &str) -> Result<()> {
     paths.ensure_dirs()?;
@@ -87,7 +113,7 @@ pub fn regenerate_php_ini(paths: &PhpPaths, php_root: &Path, timezone: &str) -> 
     let text = EMBEDDED_TEMPLATE
         .replace("{{ERROR_LOG}}", &path_ini(&paths.error_log))
         .replace("{{EXTENSION_DIR}}", &path_ini(&ext))
-        .replace("{{TIMEZONE}}", timezone)
+        .replace("{{TIMEZONE}}", &resolve_timezone(timezone))
         .replace("{{UPLOAD_TMP_DIR}}", &path_ini(&paths.upload_tmp))
         .replace("{{SYS_TEMP_DIR}}", &path_ini(&paths.sys_temp))
         .replace("{{SESSION_SAVE_PATH}}", &path_ini(&paths.session_path));
@@ -147,5 +173,19 @@ mod tests {
         // Nada de rutas de sistema típicas.
         assert!(!text.to_ascii_lowercase().contains("c:/windows"));
         assert!(!text.contains("%TEMP%"));
+    }
+
+    #[test]
+    fn zona_horaria_auto_y_saneada() {
+        assert_eq!(resolve_timezone("Europe/Madrid"), "Europe/Madrid");
+        assert_eq!(resolve_timezone("UTC"), "UTC");
+        assert_eq!(resolve_timezone("Etc/GMT+1"), "Etc/GMT+1");
+        // Lo que no parece un nombre IANA no llega sin comillas al php.ini.
+        assert_eq!(resolve_timezone("x\nextension=evil"), "UTC");
+        assert_eq!(resolve_timezone("../../etc"), "UTC");
+        assert_eq!(resolve_timezone("Europe Madrid"), "UTC");
+        // auto: lo que diga el sistema, siempre con forma de nombre IANA.
+        assert!(is_iana_name(&resolve_timezone("auto")));
+        assert!(is_iana_name(&resolve_timezone("")));
     }
 }

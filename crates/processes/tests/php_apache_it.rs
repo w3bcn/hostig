@@ -600,6 +600,41 @@ fn script_filename_and_script_name_son_el_archivo_real() {
 }
 
 #[test]
+fn extensiones_de_wordpress_y_laravel_cargadas() {
+    if skip_unless_windows() {
+        return;
+    }
+    allow_job_for_tests();
+    let tmp = data_dir();
+    ensure_stack_runtimes(tmp.path());
+    persist_runtime_cache(tmp.path());
+
+    let www = tmp.path().join("www").join("default");
+    std::fs::create_dir_all(&www).unwrap();
+    std::fs::write(
+        www.join("ext.php"),
+        b"<?php $e = ['pdo_mysql','mysqli','mbstring','openssl','curl','fileinfo','gd','intl','zip','exif','sodium','pdo_sqlite','sqlite3','sockets','bcmath','ctype','dom','xml','tokenizer'];\n\
+echo 'FALTAN=' . implode(',', array_filter($e, fn($x) => !extension_loaded($x))) . '|TZ=' . date_default_timezone_get();\n",
+    )
+    .unwrap();
+
+    let http_port = hostig_ports::suggest(8086, hostig_ports::ranges::HTTP.clone()).unwrap();
+    let stack = make_stack(tmp.path());
+    let http = start_stack(&stack, http_port, free_port());
+
+    let (code, body) = http_body(http, "/ext.php");
+    assert_eq!(code, 200, "body={body}");
+    assert!(body.contains("FALTAN=|"), "extensiones sin cargar: {body}");
+    assert!(
+        !body.contains("Warning") && !body.contains("Unable to load"),
+        "PHP avisó al cargar extensiones: {body}"
+    );
+    assert!(!body.contains("TZ=|"), "sin zona horaria: {body}");
+
+    stop_stack(&stack);
+}
+
+#[test]
 fn subcarpeta_con_index_php_propio() {
     if skip_unless_windows() {
         return;
