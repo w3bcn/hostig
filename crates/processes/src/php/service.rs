@@ -460,7 +460,7 @@ impl PhpService {
         let spec = SpawnSpec {
             id: member_id.clone(),
             exe: php_cgi.to_path_buf(),
-            args: worker_args(&bind, &paths.php_ini, &member_id),
+            args: worker_args(&bind, paths, &member_id),
             path_dirs: vec![php_root.to_path_buf()],
             current_dir: Some(php_root.to_path_buf()),
             port,
@@ -938,18 +938,28 @@ fn port_busy_error(port: u16, state: &PortState) -> ProcessError {
 }
 
 /// Argumentos de cada php-cgi del pool. En Windows cada proceso es independiente
-/// y OPcache intentaría compartir la memoria del primero (y el segundo muere al
-/// volver a mapearla): `opcache.cache_id` da a cada miembro su propia caché.
-fn worker_args(bind: &str, php_ini: &Path, member_id: &str) -> Vec<String> {
+/// y OPcache intenta adjuntarse a la memoria compartida de otro php-cgi; con ASLR
+/// eso es un error fatal al arrancar. Cada miembro lleva su `opcache.cache_id`, y
+/// la caché en disco con `file_cache_fallback` cubre el caso en que aun así no
+/// pueda adjuntarse (en vez de morir).
+fn worker_args(bind: &str, paths: &PhpPaths, member_id: &str) -> Vec<String> {
     let mut args = vec![
         "-b".into(),
         bind.to_string(),
         "-c".into(),
-        php_ini.display().to_string(),
+        paths.php_ini.display().to_string(),
     ];
     if cfg!(windows) {
-        args.push("-d".into());
-        args.push(format!("opcache.cache_id={member_id}"));
+        let file_cache = paths.root.join("opcache");
+        let _ = std::fs::create_dir_all(&file_cache);
+        args.extend([
+            "-d".into(),
+            format!("opcache.cache_id={member_id}"),
+            "-d".into(),
+            format!("opcache.file_cache={}", file_cache.display()),
+            "-d".into(),
+            "opcache.file_cache_fallback=1".into(),
+        ]);
     }
     args
 }
