@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: herramientas
-        run: dnf install -y bzip2 gnupg2 curl perl-IPC-Cmd perl-Time-Piece perl-FindBin perl-File-Compare perl-File-Copy
+        run: dnf install -y bzip2 gnupg2 curl perl perl-IPC-Cmd perl-Time-Piece
       - name: compilar Apache
         run: runtimes/linux/apache/build.sh "$RUNNER_TEMP/apache-work" "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@v4

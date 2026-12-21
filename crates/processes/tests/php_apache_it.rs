@@ -289,6 +289,8 @@ fn make_stack(data: &Path) -> Arc<StackService> {
     .unwrap();
     apache
         .set_settings_for_tests(ApacheSettings {
+            // Cada test con su HTTPS: en paralelo todos querrían el 8443.
+            https_port: free_port(),
             start_total_secs: 60,
             health_interval_secs: 1,
             ..ApacheSettings::default()

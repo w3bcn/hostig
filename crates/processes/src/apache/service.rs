@@ -368,10 +368,32 @@ impl ApacheService {
                 "usa Windows o Linux",
             ));
         }
-        self.run_start_impl(request)
+        match self.run_start_impl(request, true) {
+            Ok(pid) => Ok(pid),
+            // Si con HTTPS no arranca (puerto tomado justo entonces, mod_ssl que
+            // no carga…), se arranca solo con HTTP: la web sigue disponible y la
+            // causa del HTTPS queda en el estado.
+            Err(error)
+                if error.cause.contains("terminó durante el arranque")
+                    && self
+                        .inner
+                        .lock()
+                        .expect("apache inner")
+                        .status
+                        .https_port
+                        .is_some() =>
+            {
+                let pid = self.run_start_impl(request, false)?;
+                let mut inner = self.inner.lock().expect("apache inner");
+                inner.status.https_port = None;
+                inner.status.https_error = Some(format!("{}: {}", error.message, error.cause));
+                Ok(pid)
+            }
+            Err(error) => Err(error),
+        }
     }
 
-    fn run_start_impl(&self, request: &ApacheStartRequest) -> Result<u32> {
+    fn run_start_impl(&self, request: &ApacheStartRequest, try_https: bool) -> Result<u32> {
         let settings = self.settings();
         let port = request.http_port.unwrap_or(settings.http_port);
         if request.php_ports.is_empty() {
@@ -389,7 +411,7 @@ impl ApacheService {
         let projects = crate::projects::list(&self.data_dir);
         self.inner.lock().expect("apache inner").projects_signature =
             crate::projects::signature(&projects);
-        let https = match self.prepare_https(&server_root, &projects) {
+        let https = match self.prepare_https(&server_root, &projects, try_https) {
             Ok(https) => {
                 let mut inner = self.inner.lock().expect("apache inner");
                 inner.status.https_port = Some(https.port);
@@ -474,7 +496,22 @@ impl ApacheService {
         &self,
         server_root: &Path,
         projects: &[crate::projects::Project],
+        enabled: bool,
     ) -> Result<HttpsParams> {
+        if !enabled {
+            let previous = self
+                .inner
+                .lock()
+                .expect("apache inner")
+                .status
+                .https_error
+                .clone();
+            return Err(ProcessError::new(
+                "HTTPS desactivado en este arranque",
+                previous.unwrap_or_else(|| "Apache no arrancó con HTTPS".into()),
+                "revisa el error log de Apache",
+            ));
+        }
         if !server_root.join("modules").join("mod_ssl.so").is_file() {
             return Err(ProcessError::new(
                 "HTTPS no disponible",
@@ -490,13 +527,19 @@ impl ApacheService {
             .status
             .https_port
             .unwrap_or_else(|| self.settings().https_port);
-        let port = suggest(preferred, ranges::HTTPS.clone()).map_err(|error| {
-            ProcessError::new(
-                "HTTPS sin puerto libre",
-                error.to_string(),
-                "libera un puerto en 8443-8459",
-            )
-        })?;
+        // El preferido si está libre (aunque esté fuera del rango, p. ej. en los
+        // tests); si no, el primero libre de 8443-8459.
+        let port = if matches!(check_port(preferred, None), Ok(PortState::Libre)) {
+            preferred
+        } else {
+            suggest(preferred, ranges::HTTPS.clone()).map_err(|error| {
+                ProcessError::new(
+                    "HTTPS sin puerto libre",
+                    error.to_string(),
+                    "libera un puerto en 8443-8459",
+                )
+            })?
+        };
         let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
         let (cert, key) = crate::tls::ensure_site_cert(&self.data_dir, &names)?;
         Ok(HttpsParams { port, cert, key })
