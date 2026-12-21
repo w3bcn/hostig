@@ -176,6 +176,70 @@ fn blocking_trabajo(job_id: String) -> UiResult {
     )?)
 }
 
+fn blocking_proyectos() -> UiResult {
+    let layout = layout()?;
+    if Client::status(&layout).is_err() {
+        return Ok(json!({ "www": Value::Null, "projects": [], "invalid_folders": [] }));
+    }
+    Ok(Client::call(&layout, "projects.list", json!({}))?)
+}
+
+fn blocking_crear_proyecto(name: String, with_db: bool) -> UiResult {
+    let layout = layout()?;
+    ensure_supervisor(&layout)?;
+    Ok(Client::call(
+        &layout,
+        "projects.create",
+        json!({ "name": name, "with_db": with_db }),
+    )?)
+}
+
+/// Solo se abren URL locales (los proyectos) o carpetas dentro de la carpeta de
+/// datos de Hostig: la ventana no abre lo que le pase una página.
+fn permitido_abrir(target: &str, data_dir: &std::path::Path) -> bool {
+    if let Some(rest) = target
+        .strip_prefix("http://")
+        .or_else(|| target.strip_prefix("https://"))
+    {
+        let host = rest
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+            .rsplit_once(':')
+            .map(|(h, _)| h)
+            .unwrap_or_else(|| rest.split(['/', '?', '#']).next().unwrap_or(""));
+        return host == "127.0.0.1" || host == "localhost" || host.ends_with(".localhost");
+    }
+    let path = std::path::Path::new(target);
+    match (path.canonicalize(), data_dir.canonicalize()) {
+        (Ok(path), Ok(data)) => path.starts_with(data),
+        _ => false,
+    }
+}
+
+fn blocking_abrir(target: String) -> UiResult {
+    let layout = layout()?;
+    if !permitido_abrir(&target, &layout.data_dir) {
+        return Err(UiError::new(
+            "no se abre",
+            format!("{target} no es un proyecto ni una carpeta de Hostig"),
+            "abre solo proyectos y carpetas desde la lista",
+        ));
+    }
+    #[cfg(windows)]
+    let mut command = Command::new("explorer.exe");
+    #[cfg(not(windows))]
+    let mut command = Command::new("xdg-open");
+    command.arg(&target).spawn().map_err(|error| {
+        UiError::new(
+            "no se pudo abrir",
+            error.to_string(),
+            "ábrelo a mano desde el explorador o el navegador",
+        )
+    })?;
+    Ok(json!({ "ok": true }))
+}
+
 async fn off_ui<F>(work: F) -> UiResult
 where
     F: FnOnce() -> UiResult + Send + 'static,
@@ -211,6 +275,21 @@ async fn trabajo(job_id: String) -> UiResult {
     off_ui(move || blocking_trabajo(job_id)).await
 }
 
+#[tauri::command]
+async fn proyectos() -> UiResult {
+    off_ui(blocking_proyectos).await
+}
+
+#[tauri::command]
+async fn crear_proyecto(name: String, with_db: bool) -> UiResult {
+    off_ui(move || blocking_crear_proyecto(name, with_db)).await
+}
+
+#[tauri::command]
+async fn abrir(target: String) -> UiResult {
+    off_ui(move || blocking_abrir(target)).await
+}
+
 /// Carpeta de datos del WebView dentro de la carpeta de datos de Hostig, para no
 /// escribir fuera de ella (definición de hecho, punto 5). Sin esto, WebView2 usa
 /// `%LOCALAPPDATA%\dev.hostig.app`.
@@ -223,7 +302,15 @@ fn webview_data_dir() -> Option<PathBuf> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![estado, arrancar, parar, trabajo])
+        .invoke_handler(tauri::generate_handler![
+            estado,
+            arrancar,
+            parar,
+            trabajo,
+            proyectos,
+            crear_proyecto,
+            abrir
+        ])
         .setup(|app| {
             let mut builder = tauri::WebviewWindowBuilder::new(
                 app,
@@ -269,5 +356,29 @@ mod tests {
         let error = blocking_parar().unwrap_err();
         assert_eq!(error.message, "no hay nada que parar");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn solo_abre_proyectos_y_carpetas_de_hostig() {
+        let data = std::env::temp_dir().join(format!("hostig-abrir-{}", std::process::id()));
+        std::fs::create_dir_all(data.join("www").join("blog")).unwrap();
+        assert!(permitido_abrir("http://blog.localhost:8080/", &data));
+        assert!(permitido_abrir("http://127.0.0.1:8080/", &data));
+        assert!(permitido_abrir("https://tienda.localhost/", &data));
+        assert!(!permitido_abrir("https://example.com/", &data));
+        assert!(!permitido_abrir(
+            "http://blog.localhost.example.com/",
+            &data
+        ));
+        assert!(!permitido_abrir("file:///etc/passwd", &data));
+        assert!(permitido_abrir(
+            &data.join("www").join("blog").display().to_string(),
+            &data
+        ));
+        assert!(!permitido_abrir(
+            &std::env::temp_dir().display().to_string(),
+            &data
+        ));
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

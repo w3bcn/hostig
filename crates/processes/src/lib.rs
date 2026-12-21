@@ -6,6 +6,7 @@ pub mod job;
 pub mod mariadb;
 mod os;
 pub mod php;
+pub mod projects;
 mod registry;
 mod spawn;
 pub mod stack;
@@ -22,8 +23,8 @@ pub use registry::{try_adopt, AdoptOutcome, ProcessRecord};
 pub use spawn::spawn_detached_windows;
 pub use spawn::{emergency_kill, spawn_server, SpawnSpec, SpawnedProcess};
 pub use stack::{
-    StackJobStatus, StackService, StackStartRequest, StackStatus, SystemStopReport, SystemStopStep,
-    SYSTEM_SHUTDOWN_BUDGET,
+    ProjectCreated, ProjectInfo, ProjectsReport, StackJobStatus, StackService, StackStartRequest,
+    StackStatus, SystemStopReport, SystemStopStep, SYSTEM_SHUTDOWN_BUDGET,
 };
 pub use vc::{verify_binary_starts, STATUS_DLL_NOT_FOUND};
 

@@ -36,16 +36,7 @@ pub fn ensure_health_user(
     };
     write_health_password(paths, &password)?;
 
-    let bin = mariadb_bin(data_dir, version)?;
-    let client = exe_in(&bin, "mariadb")
-        .or_else(|| exe_in(&bin, "mysql"))
-        .ok_or_else(|| {
-            ProcessError::new(
-                "cliente MariaDB ausente",
-                bin.display().to_string(),
-                "reinstala MariaDB del catálogo",
-            )
-        })?;
+    let client = mariadb_client(data_dir, version)?;
 
     let pw = escape_sql(&password);
     // USAGE por defecto; sin GRANT de datos. ALTER USER por si ya existía.
@@ -95,6 +86,20 @@ pub fn write_health_password(paths: &InstancePaths, password: &str) -> Result<()
         )
     })?;
     Ok(())
+}
+
+/// El cliente `mariadb` (o `mysql`) del runtime instalado.
+pub(crate) fn mariadb_client(data_dir: &Path, version: &str) -> Result<std::path::PathBuf> {
+    let bin = mariadb_bin(data_dir, version)?;
+    exe_in(&bin, "mariadb")
+        .or_else(|| exe_in(&bin, "mysql"))
+        .ok_or_else(|| {
+            ProcessError::new(
+                "cliente MariaDB ausente",
+                bin.display().to_string(),
+                "reinstala MariaDB del catálogo",
+            )
+        })
 }
 
 fn escape_sql(s: &str) -> String {

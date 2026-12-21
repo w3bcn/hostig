@@ -1,6 +1,6 @@
 [package]
 name = "hostig-desktop"
-version = "0.1.2"
+version = "0.2.0"
 description = "Ventana mínima de Hostig (Tauri v2)"
 authors = ["Hostig contributors"]
 edition = "2021"

@@ -116,6 +116,8 @@ struct Inner {
     watchdog_started: bool,
     /// Parámetros del último arranque (para reinicio tras muerte).
     last_request: Option<ApacheStartRequest>,
+    /// Huella de los proyectos con la que se generó la configuración en marcha.
+    projects_signature: String,
 }
 
 pub struct ApacheService {
@@ -155,6 +157,7 @@ impl ApacheService {
                 stop_requested: false,
                 watchdog_started: false,
                 last_request: None,
+                projects_signature: String::new(),
             }),
         })
     }
@@ -375,6 +378,9 @@ impl ApacheService {
         verify_binary_starts(&httpd, "Apache")?;
 
         let paths = ApachePaths::new(&self.data_dir, &request.id);
+        let projects = crate::projects::list(&self.data_dir);
+        self.inner.lock().expect("apache inner").projects_signature =
+            crate::projects::signature(&projects);
         regenerate_apache_config(
             &paths,
             &server_root,
@@ -386,6 +392,7 @@ impl ApacheService {
                 user: &request.db_user,
                 password: &request.db_password,
             },
+            &projects,
         )?;
 
         let mut args = vec![
@@ -545,7 +552,13 @@ impl ApacheService {
 
     fn watchdog_loop(self: &Arc<Self>) {
         loop {
-            thread::sleep(self.settings().health_interval());
+            // Cada segundo como mucho: además de vigilar a Apache, aplica los
+            // proyectos nuevos sin que el usuario espere al intervalo de health.
+            thread::sleep(
+                self.settings()
+                    .health_interval()
+                    .min(Duration::from_secs(1)),
+            );
             {
                 let inner = self.inner.lock().expect("apache inner");
                 if inner.stop_requested || !matches!(inner.status.state, ApacheState::Running) {
@@ -554,6 +567,13 @@ impl ApacheService {
                     inner.watchdog_started = false;
                     return;
                 }
+            }
+            if let Err(error) = self.reload_if_projects_changed() {
+                let mut inner = self.inner.lock().expect("apache inner");
+                inner.status.state = ApacheState::Failed;
+                inner.status.error = Some(error.cause);
+                inner.watchdog_started = false;
+                return;
             }
             let pid = self.inner.lock().expect("apache inner").status.pid;
             let Some(pid) = pid else { continue };
@@ -570,6 +590,28 @@ impl ApacheService {
                 }
             }
         }
+    }
+
+    /// Proyectos nuevos, borrados o con otra raíz (p. ej. aparece `public/`):
+    /// se regenera la configuración y se reinicia Apache. PHP y MariaDB siguen.
+    fn reload_if_projects_changed(&self) -> Result<()> {
+        let current = crate::projects::signature(&crate::projects::list(&self.data_dir));
+        let (changed, request) = {
+            let inner = self.inner.lock().expect("apache inner");
+            (
+                current != inner.projects_signature,
+                inner.last_request.clone(),
+            )
+        };
+        let (true, Some(request)) = (changed, request) else {
+            return Ok(());
+        };
+        self.run_stop()?;
+        let pid = self.run_start(&request)?;
+        let mut inner = self.inner.lock().expect("apache inner");
+        inner.status.pid = Some(pid);
+        inner.status.state = ApacheState::Running;
+        Ok(())
     }
 
     fn handle_unexpected_death(self: &Arc<Self>, _code: Option<i32>) -> Result<()> {

@@ -61,7 +61,7 @@ El MVP de la arquitectura arranca un solo Apache, un solo PHP y una sola MariaDB
 Con el ZIP oficial NTS de Windows, antes de cerrar la fase 1:
 
 - Al llegar a `PHP_FCGI_MAX_REQUESTS` el `php-cgi` sale con código 0. Si ese build sale con otro código, el reciclado no cuenta como éxito y hay que revisar el backoff del [ADR 0003](0003-supervision-de-procesos.md).
-- Durante ese reciclado, `mod_proxy_balancer` no deja el miembro marcado como caído más de un segundo. Cada miembro lleva `retry=1`. En `mod_proxy`, `retry` es el tiempo en segundos que Apache espera antes de volver a usar un worker en error (<https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#balancermember>). La prueba pide las suficientes peticiones para cruzar el límite y comprueba que el miembro vuelve a recibir tráfico dentro de ese segundo.
+- Durante ese reciclado, `mod_proxy_balancer` no deja el miembro marcado como caído más de un segundo. Cada miembro lleva `retry=0`. En `mod_proxy`, `retry` es el tiempo en segundos que Apache espera antes de volver a usar un worker en error (<https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#balancermember>). Con `retry=1`, una vez activado OPcache las peticiones iban tan rápido que el otro miembro también se reciclaba en ese segundo, y salía 503 (v0.1.2). La prueba pide las suficientes peticiones para cruzar el límite varias veces y no admite ningún 503.
 
 ## Consecuencias
 
