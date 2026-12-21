@@ -19,17 +19,17 @@ notes = "ZIP Win64 de Apache Lounge (VS18 / Visual Studio C++ 2026), build 26111
 
 [[runtime]]
 component = "php"
-version = "8.4.27"
+version = "8.4.29"
 os = "windows"
 arch = "x86_64"
 urls = [
-  "https://windows.php.net/downloads/releases/php-8.4.27-nts-Win32-vs17-x64.zip",
-  "https://windows.php.net/downloads/releases/archives/php-8.4.27-nts-Win32-vs17-x64.zip",
+  "https://windows.php.net/downloads/releases/php-8.4.29-nts-Win32-vs17-x64.zip",
+  "https://windows.php.net/downloads/releases/archives/php-8.4.29-nts-Win32-vs17-x64.zip",
 ]
-filename = "php-8.4.27-nts-Win32-vs17-x64.zip"
-sha256 = "93bd8a815a52156606fb906d0573437908c61f96e2cc52c03a51e36a41bf5236"
+filename = "php-8.4.29-nts-Win32-vs17-x64.zip"
+sha256 = "ed349675f2a8d34dd19867285465ee594e24157c4969c1fe7538366892f0eaa6"
 license = "PHP-3.01"
-notes = "ZIP NTS x64 oficial (VS17). Pensado para FastCGI (php-cgi), no mod_php. Compatible en proceso aparte con httpd VS18 (ADR 0005 FastCGI)."
+notes = "ZIP NTS x64 oficial (VS17), release de seguridad del 17 dic 2026. Pensado para FastCGI (php-cgi), no mod_php. Compatible en proceso aparte con httpd VS18 (ADR 0005 FastCGI). SHA-256 de la tabla de descargas Windows de la release (php.watch, que refleja releases.json de windows.php.net) y comprobado contra el ZIP descargado por el CI de Windows (catalog-verify e IT)."
 
 [[runtime]]
 component = "mariadb"

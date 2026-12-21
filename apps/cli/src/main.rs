@@ -75,7 +75,7 @@ enum SupervisorCommand {
 enum RuntimesCommand {
     /// Lista las entradas del catálogo y si están instaladas.
     List,
-    /// Instala un runtime. Formato: componente@version (p. ej. php@8.4.27).
+    /// Instala un runtime. Formato: componente@version (p. ej. php@8.4.29).
     Install { spec: String },
     /// Recalcula hashes de lo instalado frente al manifiesto.
     Verify {
@@ -839,13 +839,13 @@ fn parse_spec(spec: &str) -> Result<(&str, &str), i32> {
     let Some((component, version)) = spec.split_once('@') else {
         return Err(fail(
             &format!("especificación inválida: {spec}"),
-            "usa componente@version, por ejemplo php@8.4.27",
+            "usa componente@version, por ejemplo php@8.4.29",
         ));
     };
     if component.is_empty() || version.is_empty() {
         return Err(fail(
             &format!("especificación inválida: {spec}"),
-            "usa componente@version, por ejemplo php@8.4.27",
+            "usa componente@version, por ejemplo php@8.4.29",
         ));
     }
     Ok((component, version))
