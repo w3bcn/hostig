@@ -68,7 +68,7 @@ jobs:
             mkdir -p "$STACK_CACHE/runtimes/mariadb"
             cp -a "$DB_CACHE/$db_dir" "$STACK_CACHE/runtimes/mariadb/"
           fi
-          install_into "$STACK_CACHE" php@8.4.28 apache@2.4.71
+          install_into "$STACK_CACHE" php@8.4.29 apache@2.4.72
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy

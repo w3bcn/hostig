@@ -11,11 +11,12 @@ os = "windows"
 arch = "x86_64"
 urls = [
   "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip",
+  "https://github.com/w3bcn/hostig/releases/download/mirror-apache-2.4.72-261209-win64/httpd-2.4.72-261209-Win64-VS18.zip",
 ]
 filename = "httpd-2.4.72-261209-Win64-VS18.zip"
 sha256 = "12940ba85884332b3cbf6c0e3b03dd74819087df6bc42032b4105b7d847c61a2"
 license = "Apache-2.0"
-notes = "ZIP Win64 de Apache Lounge (VS18 / Visual Studio C++ 2026), build 261209 del 9 dic 2026: httpd 2.4.72, release de seguridad (14 CVE). No es binario de la ASF. Exige el redistribuible VC++ 14.51+ (etiqueta Visual Studio 2017-2026). SHA-256 del fichero de checksums del publicador (httpd-2.4.72-261209-Win64-VS18.zip.txt, creado el 09.12.2026), comprobado contra el ZIP descargado por el CI de Windows. La firma .asc se verifica con la clave de Steffen Land (huella 3D49 885E ADE8 BC39 9F46 D5DD BEE8 8A78 29C1 7558) en el workflow espejo-runtime. Sustituye a 2.4.71-261112: el 2026-12-21 su URL ya servía otro contenido (SHA-256 c7b7d936…, lo que Apache Lounge sirve para builds retiradas)."
+notes = "ZIP Win64 de Apache Lounge (VS18 / Visual Studio C++ 2026), build 261209 del 9 dic 2026: httpd 2.4.72, release de seguridad (14 CVE). No es binario de la ASF. Exige el redistribuible VC++ 14.51+ (etiqueta Visual Studio 2017-2026). SHA-256 del fichero de checksums del publicador (httpd-2.4.72-261209-Win64-VS18.zip.txt, creado el 09.12.2026), comprobado contra el ZIP descargado por el CI de Windows. El 2026-12-21 el workflow espejo-runtime (run 50774570021) comprobó este SHA-256 y la firma .asc (VALIDSIG) con la clave de Steffen Land, huella 3D49 885E ADE8 BC39 9F46 D5DD BEE8 8A78 29C1 7558, y dejó una copia en la release mirror-apache-2.4.72-261209-win64 (segunda URL, por si Apache Lounge retira el build). Sustituye a 2.4.71-261112: el 2026-12-21 su URL ya servía otro contenido (SHA-256 c7b7d936…, lo que Apache Lounge sirve para builds retiradas)."
 
 [[runtime]]
 component = "php"
@@ -66,26 +67,26 @@ notes = "Bintar genérico oficial de mariadb.org (glibc, variante systemd: es la
 
 [[runtime]]
 component = "apache"
-version = "2.4.71"
+version = "2.4.72"
 os = "linux"
 arch = "x86_64"
 urls = [
-  "https://github.com/w3bcn/hostig/releases/download/runtime-apache-2.4.71-linux-x86_64-1/httpd-2.4.71-linux-x86_64.tar.gz",
+  "https://github.com/w3bcn/hostig/releases/download/runtime-apache-2.4.72-linux-x86_64-1/httpd-2.4.72-linux-x86_64.tar.gz",
 ]
-filename = "httpd-2.4.71-linux-x86_64.tar.gz"
-sha256 = "80aef2cc7be97a8f8d8db2b0ecf062f5566b3eea3ba3897720b89aff949141d2"
+filename = "httpd-2.4.72-linux-x86_64.tar.gz"
+sha256 = "649e72b26cd6566801ccc9894b559d9a4f52d1609fb5d4e2b9310fb06bb16947"
 license = "Apache-2.0"
-notes = "Build del CI de Hostig (workflow runtimes-linux, run 47328876694) desde el fuente oficial de la ASF verificado por SHA-256 y PGP (runtimes/linux/sources.txt): httpd 2.4.71, APR 1.7.6, APR-util 1.6.6, PCRE2 10.49 y expat 2.11.0. Prefijo reubicable (RPATH $ORIGIN/../lib), MPM event, sin mod_ssl. glibc 2.28 o superior (manylinux_2_28). SHA-256 del log del build y del digest de la release."
+notes = "Build del CI de Hostig (workflow runtimes-linux, run 50774565803) desde el fuente oficial de la ASF verificado por SHA-256 (fijado y .sha256 del publicador) y PGP (runtimes/linux/sources.txt): httpd 2.4.72 (seguridad, 14 CVE), APR 1.7.6, APR-util 1.6.6, PCRE2 10.49 y expat 2.11.0. Prefijo reubicable (RPATH $ORIGIN/../lib), MPM event, sin mod_ssl. glibc 2.28 o superior (manylinux_2_28). SHA-256 del log del build y del digest de la release."
 
 [[runtime]]
 component = "php"
-version = "8.4.28"
+version = "8.4.29"
 os = "linux"
 arch = "x86_64"
 urls = [
-  "https://github.com/w3bcn/hostig/releases/download/runtime-php-8.4.28-linux-x86_64-1/php-8.4.28-linux-x86_64.tar.gz",
+  "https://github.com/w3bcn/hostig/releases/download/runtime-php-8.4.29-linux-x86_64-1/php-8.4.29-linux-x86_64.tar.gz",
 ]
-filename = "php-8.4.28-linux-x86_64.tar.gz"
-sha256 = "56ec0de59bd56a62c64002860abc215bc1090f87f82c02298312d327c4d4860e"
+filename = "php-8.4.29-linux-x86_64.tar.gz"
+sha256 = "5e0578f1572f3059e98d69af9fbdbc20a6a5e77f9162b9f1f83270345893df9d"
 license = "PHP-3.01"
-notes = "Build del CI de Hostig (workflow runtimes-linux, run 47328876694) con static-php-cli 3.0.0 fijado, desde el fuente de php.net verificado (SHA-256 y firma de Saki Takamachi, 0616 E93D 95AF 4712 43E2 6761 7704 26E1 7EBB B3DD). Estático (sin dependencias del sistema): php-cgi (pool del supervisor), php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. SHA-256 del log del build y del digest de la release."
+notes = "Build del CI de Hostig (workflow runtimes-linux, run 50774565803) con static-php-cli 3.0.0 fijado, desde el fuente de php.net 8.4.29 (seguridad, 17 dic 2026) verificado: SHA-256 del anuncio de php.net y firma de Calvin Buckley, gestor de la release 8.4 (9D7F 99A0 CB8F 05C8 A695 8D62 56A9 7AF7 600A 39A6). Estático (sin dependencias del sistema): php-cgi (pool del supervisor), php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. SHA-256 del log del build y del digest de la release."

@@ -6,12 +6,8 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_POOL_SIZE: u32 = 4;
 pub const DEFAULT_FCGI_MAX_REQUESTS: u32 = 500;
-/// Windows: ZIP oficial de windows.php.net. Linux: build del CI (static-php-cli);
-/// pasa a la 8.4.29 cuando se publique su build (otro PR).
-#[cfg(windows)]
+/// Windows: ZIP oficial de windows.php.net. Linux: build del CI (static-php-cli).
 pub const DEFAULT_PHP_VERSION: &str = "8.4.29";
-#[cfg(not(windows))]
-pub const DEFAULT_PHP_VERSION: &str = "8.4.28";
 pub const DEFAULT_TIMEZONE: &str = "UTC";
 pub const DEFAULT_BACKOFF_SECS: [u64; 5] = [1, 2, 4, 8, 16];
 pub const DEFAULT_BACKOFF_WINDOW_SECS: u64 = 600;
