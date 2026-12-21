@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_POOL_SIZE: u32 = 4;
 pub const DEFAULT_FCGI_MAX_REQUESTS: u32 = 500;
-/// Windows: ZIP oficial de windows.php.net. Linux: build del CI (static-php-cli),
-/// que salió ya con la 8.4.28 de seguridad; Windows la sigue en su propio cambio.
+/// Windows: ZIP oficial de windows.php.net. Linux: build del CI (static-php-cli);
+/// pasa a la 8.4.29 cuando se publique su build (otro PR).
 #[cfg(windows)]
-pub const DEFAULT_PHP_VERSION: &str = "8.4.27";
+pub const DEFAULT_PHP_VERSION: &str = "8.4.29";
 #[cfg(not(windows))]
 pub const DEFAULT_PHP_VERSION: &str = "8.4.28";
 pub const DEFAULT_TIMEZONE: &str = "UTC";

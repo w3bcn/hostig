@@ -567,7 +567,7 @@ fn handle_runtimes_install(
         return Err((
             "parámetros incompletos".into(),
             "faltan component o version".into(),
-            "usa component@version, por ejemplo php@8.4.27".into(),
+            "usa component@version, por ejemplo php@8.4.29".into(),
         ));
     }
     match runtimes.start_install(component, version) {
