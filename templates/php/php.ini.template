@@ -43,7 +43,7 @@ zend_extension=opcache
 ; cada petición: lo que guardas se ve al recargar).
 opcache.enable=1
 opcache.enable_cli=0
-opcache.memory_consumption=128
+opcache.memory_consumption=64
 opcache.interned_strings_buffer=16
 opcache.max_accelerated_files=20000
 opcache.validate_timestamps=1

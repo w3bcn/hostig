@@ -455,12 +455,7 @@ impl PhpService {
         let spec = SpawnSpec {
             id: member_id.clone(),
             exe: php_cgi.to_path_buf(),
-            args: vec![
-                "-b".into(),
-                bind,
-                "-c".into(),
-                paths.php_ini.display().to_string(),
-            ],
+            args: worker_args(&bind, &paths.php_ini, &member_id),
             path_dirs: vec![php_root.to_path_buf()],
             current_dir: Some(php_root.to_path_buf()),
             port,
@@ -898,6 +893,23 @@ fn port_busy_error(port: u16, state: &PortState) -> ProcessError {
         format!("puerto {port}: {who}"),
         action,
     )
+}
+
+/// Argumentos de cada php-cgi del pool. En Windows cada proceso es independiente
+/// y OPcache intentaría compartir la memoria del primero (y el segundo muere al
+/// volver a mapearla): `opcache.cache_id` da a cada miembro su propia caché.
+fn worker_args(bind: &str, php_ini: &Path, member_id: &str) -> Vec<String> {
+    let mut args = vec![
+        "-b".into(),
+        bind.to_string(),
+        "-c".into(),
+        php_ini.display().to_string(),
+    ];
+    if cfg!(windows) {
+        args.push("-d".into());
+        args.push(format!("opcache.cache_id={member_id}"));
+    }
+    args
 }
 
 fn load_php_settings(data_dir: &Path) -> Result<PhpSettings> {
