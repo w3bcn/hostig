@@ -71,12 +71,12 @@ version = "2.4.72"
 os = "linux"
 arch = "x86_64"
 urls = [
-  "https://github.com/w3bcn/hostig/releases/download/runtime-apache-2.4.72-linux-x86_64-1/httpd-2.4.72-linux-x86_64.tar.gz",
+  "https://github.com/w3bcn/hostig/releases/download/runtime-apache-2.4.72-linux-x86_64-2/httpd-2.4.72-linux-x86_64.tar.gz",
 ]
 filename = "httpd-2.4.72-linux-x86_64.tar.gz"
-sha256 = "649e72b26cd6566801ccc9894b559d9a4f52d1609fb5d4e2b9310fb06bb16947"
+sha256 = "7f94c71b60e1644d86c05cc79a8decdb1118de33ae8914a1f6945ca0e175e3f9"
 license = "Apache-2.0"
-notes = "Build del CI de Hostig (workflow runtimes-linux, run 50774565803) desde el fuente oficial de la ASF verificado por SHA-256 (fijado y .sha256 del publicador) y PGP (runtimes/linux/sources.txt): httpd 2.4.72 (seguridad, 14 CVE), APR 1.7.6, APR-util 1.6.6, PCRE2 10.49 y expat 2.11.0. Prefijo reubicable (RPATH $ORIGIN/../lib), MPM event, sin mod_ssl. glibc 2.28 o superior (manylinux_2_28). SHA-256 del log del build y del digest de la release."
+notes = "Build 2 del CI de Hostig (workflow runtimes-linux, run 50842713656) desde el fuente oficial verificado por SHA-256 (fijado y .sha256 del publicador) y PGP (runtimes/linux/sources.txt): httpd 2.4.72 (seguridad, 14 CVE), APR 1.7.6, APR-util 1.6.6, PCRE2 10.49, expat 2.11.0 y OpenSSL 3.5.10 (estática dentro de mod_ssl.so). Prefijo reubicable (RPATH $ORIGIN/../lib), MPM event, con mod_ssl para el HTTPS local (ADR 0014). glibc 2.28 o superior (manylinux_2_28). SHA-256 del log del build y del digest de la release."
 
 [[runtime]]
 component = "php"

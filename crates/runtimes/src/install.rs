@@ -52,11 +52,25 @@ pub struct ManifestFile {
 }
 
 /// Instala un runtime de forma atómica bajo `data_dir/runtimes/...`.
+/// `true` si hay un runtime instalado para esta entrada y es el mismo paquete
+/// (SHA-256 del catálogo). Un build nuevo de la misma versión no coincide.
+pub fn installed_matches(data_dir: &Path, entry: &RuntimeEntry) -> bool {
+    let manifest_path = runtime_dir(data_dir, entry).join(MANIFEST_NAME);
+    fs::read_to_string(manifest_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<InstallManifest>(&text).ok())
+        .map(|m| m.package_sha256 == entry.normalized_sha256())
+        .unwrap_or(false)
+}
+
 pub fn install_entry(data_dir: &Path, entry: &RuntimeEntry) -> Result<PathBuf> {
     let final_dir = runtime_dir(data_dir, entry);
-    if final_dir.join(MANIFEST_NAME).is_file() {
+    if installed_matches(data_dir, entry) {
         return Ok(final_dir);
     }
+    // Instalado, pero de otro paquete (el catálogo trae un build nuevo de la misma
+    // versión): se instala el nuevo y se sustituye al final.
+    let replace = final_dir.join(MANIFEST_NAME).is_file();
 
     let tmp_root = data_dir.join("tmp").join("runtimes");
     fs::create_dir_all(&tmp_root)?;
@@ -101,6 +115,19 @@ pub fn install_entry(data_dir: &Path, entry: &RuntimeEntry) -> Result<PathBuf> {
     if let Some(parent) = final_dir.parent() {
         fs::create_dir_all(parent)?;
     }
+    let mut replaced = None;
+    if replace {
+        let old = tmp_root.join(format!("{stamp}-reemplazado"));
+        if let Err(error) = atomic_rename(&final_dir, &old) {
+            cleanup(&zip_path, &extract_dir);
+            return Err(RuntimeError::new(
+                "no se pudo sustituir el runtime instalado",
+                format!("{}: {}", final_dir.display(), error.cause),
+                "para Hostig (hostig stop) y vuelve a intentarlo",
+            ));
+        }
+        replaced = Some(old);
+    }
     if final_dir.exists() {
         // Carrera: otra instalación terminó antes. Descartamos la nuestra.
         cleanup(&zip_path, &extract_dir);
@@ -114,11 +141,19 @@ pub fn install_entry(data_dir: &Path, entry: &RuntimeEntry) -> Result<PathBuf> {
         ));
     }
 
-    atomic_rename(&extract_dir, &final_dir).inspect_err(|_| {
+    if let Err(error) = atomic_rename(&extract_dir, &final_dir) {
         cleanup(&zip_path, &extract_dir);
         let _ = fs::remove_dir_all(&final_dir);
-    })?;
+        // Si sustituíamos uno instalado, se devuelve a su sitio.
+        if let Some(old) = &replaced {
+            let _ = atomic_rename(old, &final_dir);
+        }
+        return Err(error);
+    }
     let _ = fs::remove_file(&zip_path);
+    if let Some(old) = replaced {
+        let _ = fs::remove_dir_all(old);
+    }
     Ok(final_dir)
 }
 

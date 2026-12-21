@@ -185,10 +185,8 @@ impl StackService {
             else {
                 continue;
             };
-            let installed = hostig_runtimes::runtime_dir(&self.data_dir, entry)
-                .join(hostig_runtimes::MANIFEST_NAME)
-                .is_file();
-            if installed {
+            // Un build nuevo de la misma versión (otro SHA-256) se reinstala.
+            if hostig_runtimes::installed_matches(&self.data_dir, entry) {
                 continue;
             }
             runtimes.install_entry_blocking(entry).map_err(|error| {

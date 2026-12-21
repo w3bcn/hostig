@@ -105,7 +105,15 @@ fn ensure_runtime(data: &Path, component: &str, version: &str) {
         .expect("en catálogo")
         .clone();
     let root = runtime_dir(data, &entry);
+    if hostig_runtimes::installed_matches(data, &entry) {
+        return;
+    }
+    // Build anterior de la misma versión: lo sustituye la instalación.
     if root.join(MANIFEST_NAME).is_file() {
+        RuntimeService::with_embedded(data)
+            .expect("runtimes")
+            .install_blocking(component, version)
+            .expect("sustituir el build anterior");
         return;
     }
     // Destino a medias (carrera de tests en paralelo o caché rota).
@@ -838,14 +846,7 @@ fn proyectos_en_su_dominio_localhost() {
                 Some(format!("https://blog.localhost:{https}/").as_str())
             );
         }
-        None => {
-            // Solo el build de Linux anterior a mod_ssl puede quedarse sin HTTPS.
-            let why = apache.https_error.unwrap_or_default();
-            assert!(
-                cfg!(not(windows)) && why.contains("mod_ssl"),
-                "sin HTTPS: {why}"
-            );
-        }
+        None => panic!("sin HTTPS: {}", apache.https_error.unwrap_or_default()),
     }
     assert_eq!(report.projects[0].database.as_deref(), Some("blog"));
     assert!(report.projects[1].public_dir);

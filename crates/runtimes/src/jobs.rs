@@ -133,7 +133,8 @@ impl RuntimeService {
             .iter()
             .map(|entry| {
                 let path = runtime_dir(&self.data_dir, entry);
-                let installed = path.join(MANIFEST_NAME).is_file();
+                // Un build anterior de la misma versión cuenta como no instalado.
+                let installed = crate::install::installed_matches(&self.data_dir, entry);
                 ListedRuntime {
                     component: entry.component.clone(),
                     version: entry.version.clone(),
@@ -172,7 +173,7 @@ impl RuntimeService {
     fn start_install_entry(&self, entry: RuntimeEntry) -> Result<JobStatus> {
         let key = entry.install_key();
         let final_dir = runtime_dir(&self.data_dir, &entry);
-        if final_dir.join(MANIFEST_NAME).is_file() {
+        if crate::install::installed_matches(&self.data_dir, &entry) {
             return Ok(JobStatus {
                 job_id: Uuid::new_v4().to_string(),
                 state: JobState::Succeeded,
@@ -254,11 +255,19 @@ impl RuntimeService {
     /// Instalación síncrona. Si ya hay una en curso del mismo runtime, espera la misma.
     pub fn install_blocking(&self, component: &str, version: &str) -> Result<PathBuf> {
         let status = self.start_install(component, version)?;
-        self.wait_job(&status.job_id)
+        self.finish_blocking(status)
     }
 
     pub fn install_entry_blocking(&self, entry: &RuntimeEntry) -> Result<PathBuf> {
         let status = self.start_install_entry(entry.clone())?;
+        self.finish_blocking(status)
+    }
+
+    /// Ya instalado: el estado llega en éxito y sin job registrado que esperar.
+    fn finish_blocking(&self, status: JobStatus) -> Result<PathBuf> {
+        if let (JobState::Succeeded, Some(path)) = (&status.state, &status.path) {
+            return Ok(PathBuf::from(path));
+        }
         self.wait_job(&status.job_id)
     }
 
