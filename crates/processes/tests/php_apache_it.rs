@@ -239,6 +239,8 @@ fn https_body(
             .add(cert.map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
     }
+    // ring basta para el test (sin poscuántica); aws-lc pediría cmake/nasm en CI.
+    #[allow(deprecated)]
     let provider = StdArc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
