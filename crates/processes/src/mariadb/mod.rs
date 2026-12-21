@@ -5,6 +5,7 @@ mod health_user;
 mod init;
 mod logparse;
 mod preflight;
+mod project_db;
 mod quarantine;
 mod service;
 mod settings;
@@ -20,6 +21,7 @@ pub use logparse::{
     log_contains_shutdown, new_log_offset, read_log_since,
 };
 pub use preflight::{run_preflight, PreflightIssue, PreflightOutcome};
+pub use project_db::{ensure_project_db, load_project_db, project_db_file, ProjectDb};
 pub use quarantine::{
     list_quarantines, quarantine_detected, restore_quarantine, QuarantineManifest,
 };

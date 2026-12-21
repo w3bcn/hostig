@@ -11,8 +11,9 @@ use uuid::Uuid;
 use crate::apache::{ApacheService, ApacheStartRequest, ApacheState};
 use crate::error::{ProcessError, Result};
 use crate::mariadb::{
-    ensure_health_user, DbService, DbState, InstancePaths, StartRequest as DbStartRequest,
-    DEFAULT_INSTANCE_ID, DEFAULT_MARIADB_VERSION, DEFAULT_PORT as DB_DEFAULT_PORT,
+    ensure_health_user, ensure_project_db, load_project_db, DbService, DbState, InstancePaths,
+    ProjectDb, StartRequest as DbStartRequest, DEFAULT_INSTANCE_ID, DEFAULT_MARIADB_VERSION,
+    DEFAULT_PORT as DB_DEFAULT_PORT,
 };
 use crate::php::{PhpService, PhpStartRequest, PhpState};
 
@@ -55,6 +56,34 @@ pub struct StackStartRequest {
     pub http_port: Option<u16>,
     pub php_pool_size: Option<u32>,
     pub php_fcgi_max_requests: Option<u32>,
+}
+
+/// Un proyecto tal como lo ve la ventana o la CLI.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectInfo {
+    pub name: String,
+    pub dir: String,
+    pub document_root: String,
+    pub public_dir: bool,
+    /// URL si Apache está en marcha.
+    pub url: Option<String>,
+    /// Base de datos del proyecto, si tiene (sin la contraseña).
+    pub database: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectsReport {
+    pub www: String,
+    pub projects: Vec<ProjectInfo>,
+    /// Carpetas de www/ ignoradas porque su nombre no sirve como subdominio.
+    pub invalid_folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectCreated {
+    pub project: ProjectInfo,
+    /// Credenciales de la base, si se pidió (la única vez que se devuelve la contraseña).
+    pub db: Option<ProjectDb>,
 }
 
 struct Inner {
@@ -238,6 +267,67 @@ impl StackService {
             total_ms: started.elapsed().as_millis(),
             budget_ms: budget.as_millis(),
         }
+    }
+
+    fn http_port_if_running(&self) -> Option<u16> {
+        let apache = self.apache.status();
+        matches!(apache.state, ApacheState::Running).then_some(apache.port)
+    }
+
+    fn project_info(&self, project: &crate::projects::Project) -> ProjectInfo {
+        ProjectInfo {
+            name: project.name.clone(),
+            dir: project.dir.display().to_string(),
+            document_root: project.document_root.display().to_string(),
+            public_dir: project.public_dir,
+            url: self.http_port_if_running().map(|port| project.url(port)),
+            database: load_project_db(&self.data_dir, &project.name).map(|db| db.database),
+        }
+    }
+
+    /// Proyectos de www/ (fase 2).
+    pub fn projects(&self) -> ProjectsReport {
+        ProjectsReport {
+            www: crate::projects::www_dir(&self.data_dir)
+                .display()
+                .to_string(),
+            projects: crate::projects::list(&self.data_dir)
+                .iter()
+                .map(|p| self.project_info(p))
+                .collect(),
+            invalid_folders: crate::projects::invalid_folders(&self.data_dir),
+        }
+    }
+
+    /// Crea la carpeta del proyecto y, si se pide, su base y su usuario. Apache
+    /// lo publica en cuanto su vigilante ve la carpeta (un segundo, como mucho).
+    pub fn create_project(&self, name: &str, with_db: bool) -> Result<ProjectCreated> {
+        if with_db && !matches!(self.db.status().state, DbState::Running) {
+            return Err(ProcessError::new(
+                "MariaDB no está en marcha",
+                "la base del proyecto se crea en la MariaDB de Hostig",
+                "arranca Hostig y vuelve a crear el proyecto",
+            ));
+        }
+        let project = crate::projects::create(&self.data_dir, name)?;
+        let db = if with_db {
+            let status = self.db.status();
+            let paths = InstancePaths::new(&self.data_dir, DEFAULT_INSTANCE_ID);
+            Some(ensure_project_db(
+                &paths,
+                &self.data_dir,
+                &status.version,
+                status.port,
+                name,
+                &crate::projects::db_identifier(name),
+            )?)
+        } else {
+            None
+        };
+        Ok(ProjectCreated {
+            project: self.project_info(&project),
+            db,
+        })
     }
 
     pub fn status(&self) -> StackStatus {

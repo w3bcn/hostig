@@ -59,6 +59,24 @@ enum Commands {
         #[command(subcommand)]
         action: DbCommand,
     },
+    /// Proyectos: cada carpeta de www/ en http://<nombre>.localhost:<puerto>.
+    Projects {
+        #[command(subcommand)]
+        action: ProjectsCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProjectsCommand {
+    /// Lista los proyectos con su URL y su base de datos.
+    List,
+    /// Crea www/<nombre>/ (minúsculas, cifras y guiones).
+    Create {
+        name: String,
+        /// Crea también su base de datos y su usuario en MariaDB.
+        #[arg(long)]
+        db: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -161,6 +179,10 @@ fn main() {
         Commands::Ports { action } => match action {
             PortsCommand::Check { ports } => ports_check(&ports),
         },
+        Commands::Projects { action } => match action {
+            ProjectsCommand::List => projects_list(),
+            ProjectsCommand::Create { name, db } => projects_create(&name, db),
+        },
         Commands::Db { action } => match action {
             DbCommand::Start { port, version } => db_start(port, version.as_deref()),
             DbCommand::Stop { without_backup } => db_stop(without_backup),
@@ -260,6 +282,38 @@ fn stack_stop(without_backup: bool) -> i32 {
         Err(error) => return fail_client(error),
     };
     poll_stack_job(&layout, &started, Duration::from_secs(120))
+}
+
+fn projects_list() -> i32 {
+    let layout = match ensure_supervisor_running() {
+        Ok(layout) => layout,
+        Err(code) => return code,
+    };
+    match Client::call(&layout, "projects.list", json!({})) {
+        Ok(value) => {
+            println!("{value}");
+            0
+        }
+        Err(error) => fail_client(error),
+    }
+}
+
+fn projects_create(name: &str, with_db: bool) -> i32 {
+    let layout = match ensure_supervisor_running() {
+        Ok(layout) => layout,
+        Err(code) => return code,
+    };
+    match Client::call(
+        &layout,
+        "projects.create",
+        json!({ "name": name, "with_db": with_db }),
+    ) {
+        Ok(value) => {
+            println!("{value}");
+            0
+        }
+        Err(error) => fail_client(error),
+    }
 }
 
 fn stack_status() -> i32 {

@@ -457,7 +457,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hostig"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "clap",
  "hostig-backup",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "hostig-backup"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "serde",
@@ -484,11 +484,11 @@ dependencies = [
 
 [[package]]
 name = "hostig-diagnose"
-version = "0.1.2"
+version = "0.2.0"
 
 [[package]]
 name = "hostig-ipc"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "cc",
  "getrandom 0.2.17",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "hostig-ports"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "hostig-processes"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "hex",
@@ -532,11 +532,11 @@ dependencies = [
 
 [[package]]
 name = "hostig-projects"
-version = "0.1.2"
+version = "0.2.0"
 
 [[package]]
 name = "hostig-runtimes"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "hex",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "hostig-supervisor"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "hostig-backup",
  "hostig-ipc",

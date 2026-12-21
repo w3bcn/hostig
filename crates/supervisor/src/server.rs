@@ -453,6 +453,18 @@ fn session(
                 reply_error(&mut stream, id, -32041, &message, &cause, &action)?;
             }
         },
+        "projects.list" => {
+            let report = stack.projects();
+            write_frame(&mut stream, &protocol_success(id, json!(report)))?;
+        }
+        "projects.create" => match handle_projects_create(stack, &request, log) {
+            Ok(created) => {
+                write_frame(&mut stream, &protocol_success(id, json!(created)))?;
+            }
+            Err((message, cause, action)) => {
+                reply_error(&mut stream, id, -32050, &message, &cause, &action)?;
+            }
+        },
         "stack.status" => {
             let status = stack.status();
             write_frame(&mut stream, &protocol_success(id, json!(status)))?;
@@ -472,7 +484,7 @@ fn session(
                 -32601,
                 "método desconocido",
                 &format!("el método {other} no existe"),
-                "usa status, shutdown, runtimes.*, ports.check, db.* o stack.*",
+                "usa status, shutdown, runtimes.*, ports.check, db.*, stack.* o projects.*",
             )?;
         }
     }
@@ -795,6 +807,27 @@ fn handle_db_kill(
             Err((error.message, error.cause, error.action))
         }
     }
+}
+
+fn handle_projects_create(
+    stack: &Arc<StackService>,
+    request: &Value,
+    log: &Logger,
+) -> Result<hostig_processes::ProjectCreated, (String, String, String)> {
+    let name = request
+        .pointer("/params/name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let with_db = request
+        .pointer("/params/with_db")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    stack.create_project(&name, with_db).map_err(|error| {
+        log.error("projects", &error.message, &error.cause, &error.action);
+        (error.message, error.cause, error.action)
+    })
 }
 
 fn handle_stack_start(

@@ -8,9 +8,9 @@ Los instaladores están en la [pre-release de GitHub](https://github.com/w3bcn/h
 
 | Sistema | Archivo | Cómo |
 |---|---|---|
-| Windows | `Hostig_0.1.2_x64-setup.exe` | Doble clic. Se instala solo para tu usuario en `%LOCALAPPDATA%\Hostig`. Como aún no está firmado, SmartScreen avisa: «Más información» → «Ejecutar de todas formas». |
-| Ubuntu / Debian | `Hostig_0.1.2_amd64.deb` | `sudo apt install ./Hostig_0.1.2_amd64.deb` |
-| Fedora | `Hostig-0.1.2-1.x86_64.rpm` | `sudo dnf install ./Hostig-0.1.2-1.x86_64.rpm` |
+| Windows | `Hostig_0.2.0_x64-setup.exe` | Doble clic. Se instala solo para tu usuario en `%LOCALAPPDATA%\Hostig`. Como aún no está firmado, SmartScreen avisa: «Más información» → «Ejecutar de todas formas». |
+| Ubuntu / Debian | `Hostig_0.2.0_amd64.deb` | `sudo apt install ./Hostig_0.2.0_amd64.deb` |
+| Fedora | `Hostig-0.2.0-1.x86_64.rpm` | `sudo dnf install ./Hostig-0.2.0-1.x86_64.rpm` |
 
 En Linux, Apache no arranca como root: usa tu usuario normal.
 
@@ -38,6 +38,16 @@ La carpeta web es `www/default` dentro de la carpeta de datos:
 
 Copia ahí un `.php` y ábrelo en http://127.0.0.1:8080/.
 
+## 3b. Proyectos con dominio propio
+
+Cada carpeta dentro de `www` (menos `default`) es un proyecto con su dirección: `www/blog` se abre en **http://blog.localhost:8080/**. No hace falta tocar nada del sistema: Chrome, Edge y Firefox ya llevan `*.localhost` a tu equipo.
+
+- **Desde la ventana:** escribe un nombre en «Proyectos», marca «Con base de datos» si la necesitas y pulsa **Crear proyecto**. Te enseña la URL y los datos de su base (base, usuario y contraseña propios, no root).
+- **A mano:** copia una carpeta dentro de `www`. En un segundo aparece en la lista y ya responde en su dominio.
+- **Laravel o Symfony:** si el proyecto tiene `public/index.php`, se sirve esa carpeta.
+- **Nombres:** minúsculas, cifras y guiones (`mi-web`). Una carpeta con mayúsculas o espacios no se publica, y la ventana dice cuál y por qué.
+- **CLI:** `hostig projects list` y `hostig projects create mi-web --db`.
+
 ## 4. Parar
 
 **Parar** en la ventana, o `hostig stop`. Al parar se hace una copia de la base de datos (`hostig db backups` las lista) y MariaDB se cierra con su propio comando. Cerrar la ventana **no** para los servidores; `hostig stop` los para.
@@ -59,7 +69,7 @@ Si apagas o reinicias el equipo con todo en marcha, Hostig para los servicios de
 
 ## Limitaciones conocidas de la 0.1
 
-- Sin HTTPS ni vhosts por proyecto (fase 2).
+- Sin HTTPS todavía (llega en la siguiente entrega de la fase 2).
 - Una sola versión de PHP (8.4) y de MariaDB (11.4).
 - El instalador de Windows no está firmado.
 - macOS todavía no.

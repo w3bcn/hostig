@@ -181,6 +181,48 @@ fn http_get(port: u16, path: &str) -> (u16, String) {
     (code, text)
 }
 
+/// GET con otro `Host` (proyectos en `<nombre>.localhost`). Reintenta hasta
+/// `budget` mientras no llegue un 200 que contenga `expect`: hasta que Apache se
+/// reinicia con el proyecto, ese Host lo atiende el sitio por defecto.
+fn http_body_host_eventually(
+    port: u16,
+    host: &str,
+    path: &str,
+    expect: &str,
+    budget: Duration,
+) -> (u16, String) {
+    let deadline = Instant::now() + budget;
+    loop {
+        let result = (|| -> std::io::Result<(u16, String)> {
+            let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let req =
+                format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+            stream.write_all(req.as_bytes())?;
+            let mut buf = Vec::new();
+            let _ = stream.read_to_end(&mut buf);
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            let code = text
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|c| c.parse().ok())
+                .unwrap_or(0);
+            let body = text
+                .split_once("\r\n\r\n")
+                .map(|(_, b)| b.to_string())
+                .unwrap_or_default();
+            Ok((code, body))
+        })();
+        match result {
+            Ok((200, body)) if body.contains(expect) => return (200, body),
+            Ok(other) if Instant::now() >= deadline => return other,
+            Err(error) if Instant::now() >= deadline => return (0, error.to_string()),
+            _ => thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
 fn http_body(port: u16, path: &str) -> (u16, String) {
     let (code, raw) = http_get(port, path);
     let body = raw
@@ -631,6 +673,104 @@ echo 'FALTAN=' . implode(',', array_filter($e, fn($x) => !extension_loaded($x)))
     );
     assert!(!body.contains("TZ=|"), "sin zona horaria: {body}");
     assert!(body.contains("OPCACHE=on"), "OPcache desactivada: {body}");
+
+    stop_stack(&stack);
+}
+
+#[test]
+fn proyectos_en_su_dominio_localhost() {
+    if skip_unless_windows() {
+        return;
+    }
+    allow_job_for_tests();
+    let tmp = data_dir();
+    ensure_stack_runtimes(tmp.path());
+    persist_runtime_cache(tmp.path());
+
+    let http_port = hostig_ports::suggest(8087, hostig_ports::ranges::HTTP.clone()).unwrap();
+    let stack = make_stack(tmp.path());
+    let http = start_stack(&stack, http_port, free_port());
+
+    // 1. Crear un proyecto con base: Apache lo publica sin parar la pila.
+    let created = stack.create_project("blog", true).expect("crear blog");
+    let db = created.db.expect("credenciales de la base");
+    assert_eq!(db.database, "blog");
+    assert_eq!(
+        created.project.url.as_deref(),
+        Some(format!("http://blog.localhost:{http}/").as_str())
+    );
+    let blog = tmp.path().join("www").join("blog");
+    std::fs::write(
+        blog.join("db.php"),
+        format!(
+            "<?php $m = new mysqli('127.0.0.1', '{u}', '{p}', '{d}', {port}); \
+             echo 'DB=' . $m->query('SELECT DATABASE()')->fetch_row()[0] . '|ROOT=' . $_SERVER['DOCUMENT_ROOT'];",
+            u = db.user,
+            p = db.password,
+            d = db.database,
+            port = db.port
+        ),
+    )
+    .unwrap();
+    let (code, body) = http_body_host_eventually(
+        http,
+        "blog.localhost",
+        "/",
+        "<h1>blog</h1>",
+        Duration::from_secs(30),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert!(body.contains("<h1>blog</h1>"), "{body}");
+    let (code, body) = http_body_host_eventually(
+        http,
+        "blog.localhost",
+        "/db.php",
+        "DB=",
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert!(
+        body.contains("DB=blog|"),
+        "el usuario del proyecto entra en su base: {body}"
+    );
+    assert!(
+        body.replace('\\', "/").contains("/www/blog"),
+        "DOCUMENT_ROOT del proyecto: {body}"
+    );
+
+    // 2. Un Laravel (public/index.php) copiado a mano mientras todo está en marcha.
+    let tienda = tmp.path().join("www").join("tienda").join("public");
+    std::fs::create_dir_all(&tienda).unwrap();
+    std::fs::write(tienda.join("index.php"), b"<?php echo 'LARAVEL-PUBLIC';").unwrap();
+    let (code, body) = http_body_host_eventually(
+        http,
+        "tienda.localhost",
+        "/",
+        "LARAVEL-PUBLIC",
+        Duration::from_secs(30),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert!(body.contains("LARAVEL-PUBLIC"), "{body}");
+
+    // 3. Subdominio del proyecto y el sitio por defecto, intactos.
+    let (code, body) = http_body_host_eventually(
+        http,
+        "www.blog.localhost",
+        "/",
+        "<h1>blog</h1>",
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert!(body.contains("<h1>blog</h1>"), "{body}");
+    let (code, _) = http_body(http, "/__hostig/health");
+    assert_eq!(code, 200);
+    assert_eq!(stack.php.crash_restart_count(), 0);
+
+    let report = stack.projects();
+    let names: Vec<_> = report.projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["blog", "tienda"]);
+    assert_eq!(report.projects[0].database.as_deref(), Some("blog"));
+    assert!(report.projects[1].public_dir);
 
     stop_stack(&stack);
 }

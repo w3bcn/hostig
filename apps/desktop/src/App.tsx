@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Proyectos, { abrir } from "./Proyectos";
 
-// Ventana mínima de la fase 1: estado, arrancar, parar y última causa.
+// Ventana: estado, arrancar, parar, proyectos (fase 2) y última causa.
 // No gestiona procesos: todo pasa por el supervisor (los comandos de src-tauri).
 
 type UiError = { message: string; cause: string; action: string };
@@ -214,11 +215,20 @@ export default function App() {
           </button>
           {todoEnMarcha && stack?.apache.port ? (
             <span className="text-sm text-slate-400">
-              Web en <span className="text-slate-200">http://127.0.0.1:{stack.apache.port}/</span>
+              Web en{" "}
+              <button
+                type="button"
+                className="text-sky-300 hover:underline"
+                onClick={() => void abrir(`http://127.0.0.1:${stack.apache.port}/`)}
+              >
+                http://127.0.0.1:{stack.apache.port}/
+              </button>
             </span>
           ) : null}
           {aviso ? <span className="text-sm text-emerald-300">{aviso}</span> : null}
         </section>
+
+        <Proyectos enMarcha={todoEnMarcha} />
 
         <section className="rounded-xl bg-slate-900 p-4 ring-1 ring-slate-800">
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">Última causa</h2>

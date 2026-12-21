@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{ProcessError, Result};
+use crate::projects::Project;
 
 pub const DEFAULT_APACHE_ID: &str = "apache-default";
 
@@ -135,6 +136,7 @@ pub fn regenerate_apache_config(
     http_port: u16,
     php_ports: &[u16],
     db: &HealthDbParams<'_>,
+    projects: &[Project],
 ) -> Result<()> {
     paths.ensure_dirs()?;
     let members = php_ports
@@ -158,7 +160,8 @@ pub fn regenerate_apache_config(
         .replace("{{DOCUMENT_ROOT}}", &path_conf(&paths.document_root))
         .replace("{{HOSTIG_DIR}}", &path_conf(&paths.hostig_dir))
         .replace("{{HEALTH_PHP}}", &path_conf(&paths.health_php))
-        .replace("{{BALANCER_MEMBERS}}", &members);
+        .replace("{{BALANCER_MEMBERS}}", &members)
+        .replace("{{PROJECT_VHOSTS}}", &project_vhosts(http_port, projects));
     let conf = unix_additions(paths, conf);
     fs::write(&paths.httpd_conf, conf.as_bytes())?;
 
@@ -190,6 +193,41 @@ pub fn regenerate_apache_config(
     Ok(())
 }
 
+/// Un VirtualHost por proyecto: `<nombre>.localhost` y sus subdominios
+/// (`www.<nombre>.localhost`). Mismas reglas de PHP que el sitio por defecto; el
+/// sitio por defecto sigue siendo el primero (el que atiende cualquier otro Host).
+fn project_vhosts(http_port: u16, projects: &[Project]) -> String {
+    projects
+        .iter()
+        .map(|p| {
+            let root = path_conf(&p.document_root);
+            let host = p.host();
+            format!(
+                "<VirtualHost 127.0.0.1:{http_port}>\n\
+                 \x20   ServerName {host}\n\
+                 \x20   ServerAlias *.{host}\n\
+                 \x20   DocumentRoot \"{root}\"\n\
+                 \x20   ProxyFCGIBackendType GENERIC\n\
+                 \x20   ProxyFCGISetEnvIf \"reqenv('SCRIPT_FILENAME') =~ m#^/+([a-zA-Z]:/.*)$#\" SCRIPT_FILENAME \"$1\"\n\
+                 \x20   ProxyFCGISetEnvIf \"reqenv('PATH_TRANSLATED') =~ m#^/+([a-zA-Z]:/.*)$#\" PATH_TRANSLATED \"$1\"\n\
+                 \x20   <Directory \"{root}\">\n\
+                 \x20       Options Indexes FollowSymLinks\n\
+                 \x20       AllowOverride All\n\
+                 \x20       Require all granted\n\
+                 \x20       DirectoryIndex index.php index.html\n\
+                 \x20       <FilesMatch \"(?i)\\.php$\">\n\
+                 \x20           <If \"-f %{{REQUEST_FILENAME}}\">\n\
+                 \x20               SetHandler \"proxy:balancer://php/\"\n\
+                 \x20           </If>\n\
+                 \x20       </FilesMatch>\n\
+                 \x20   </Directory>\n\
+                 </VirtualHost>\n"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn path_conf(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
@@ -219,6 +257,7 @@ mod tests {
                 user: "hostig_health",
                 password: "sec'ret",
             },
+            &[],
         )
         .unwrap();
         let conf = fs::read_to_string(&paths.httpd_conf).unwrap();
@@ -249,5 +288,44 @@ mod tests {
         assert!(health.contains("hostig_health"));
         assert!(paths.document_root.join("index.php").is_file());
         assert!(!paths.hostig_dir.join("fcgi-router.php").is_file());
+    }
+
+    #[test]
+    fn un_virtualhost_por_proyecto() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ApachePaths::new(dir.path(), DEFAULT_APACHE_ID);
+        let server = dir.path().join("Apache24");
+        fs::create_dir_all(server.join("bin")).unwrap();
+        crate::projects::create(dir.path(), "blog").unwrap();
+        let tienda = dir.path().join("www").join("tienda").join("public");
+        fs::create_dir_all(&tienda).unwrap();
+        fs::write(tienda.join("index.php"), "<?php").unwrap();
+        let projects = crate::projects::list(dir.path());
+        regenerate_apache_config(
+            &paths,
+            &server,
+            8080,
+            &[9000],
+            &HealthDbParams {
+                host: "127.0.0.1",
+                port: 3306,
+                user: "hostig_health",
+                password: "x",
+            },
+            &projects,
+        )
+        .unwrap();
+        let conf = fs::read_to_string(&paths.httpd_conf).unwrap();
+        assert!(conf.contains("ServerName blog.localhost"), "{conf}");
+        assert!(conf.contains("ServerAlias *.blog.localhost"));
+        assert!(conf.contains("ServerName tienda.localhost"));
+        assert!(conf.contains("/www/tienda/public\""), "{conf}");
+        assert_eq!(conf.matches("<VirtualHost 127.0.0.1:8080>").count(), 3);
+        // El sitio por defecto va primero: atiende cualquier otro Host.
+        let default_at = conf.find("<VirtualHost").unwrap();
+        assert!(conf[default_at..].find("ServerName blog").unwrap() > 0);
+        assert!(!conf[..default_at].contains("ServerName blog"));
+        assert!(conf.contains("FilesMatch \"(?i)\\.php$\""));
+        assert!(!conf.contains("{{"));
     }
 }

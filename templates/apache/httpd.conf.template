@@ -115,3 +115,6 @@ Alias /__hostig/health "{{HEALTH_PHP}}"
         </Files>
     </Directory>
 </VirtualHost>
+
+# Proyectos (fase 2): un VirtualHost por carpeta de www/, en <nombre>.localhost.
+{{PROJECT_VHOSTS}}
