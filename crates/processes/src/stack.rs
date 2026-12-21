@@ -67,6 +67,8 @@ pub struct ProjectInfo {
     pub public_dir: bool,
     /// URL si Apache está en marcha.
     pub url: Option<String>,
+    /// URL HTTPS si Apache está en marcha con HTTPS.
+    pub https_url: Option<String>,
     /// Base de datos del proyecto, si tiene (sin la contraseña).
     pub database: Option<String>,
 }
@@ -274,6 +276,15 @@ impl StackService {
         matches!(apache.state, ApacheState::Running).then_some(apache.port)
     }
 
+    fn https_port_if_running(&self) -> Option<u16> {
+        let apache = self.apache.status();
+        if matches!(apache.state, ApacheState::Running) {
+            apache.https_port
+        } else {
+            None
+        }
+    }
+
     fn project_info(&self, project: &crate::projects::Project) -> ProjectInfo {
         ProjectInfo {
             name: project.name.clone(),
@@ -281,8 +292,16 @@ impl StackService {
             document_root: project.document_root.display().to_string(),
             public_dir: project.public_dir,
             url: self.http_port_if_running().map(|port| project.url(port)),
+            https_url: self
+                .https_port_if_running()
+                .map(|port| project.https_url(port)),
             database: load_project_db(&self.data_dir, &project.name).map(|db| db.database),
         }
+    }
+
+    /// CA local del HTTPS (la crea si falta).
+    pub fn ca_info(&self) -> Result<crate::tls::CaInfo> {
+        crate::tls::ensure_ca(&self.data_dir)
     }
 
     /// Proyectos de www/ (fase 2).

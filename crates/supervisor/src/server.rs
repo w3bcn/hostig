@@ -453,6 +453,22 @@ fn session(
                 reply_error(&mut stream, id, -32041, &message, &cause, &action)?;
             }
         },
+        "tls.ca" => match stack.ca_info() {
+            Ok(info) => {
+                write_frame(&mut stream, &protocol_success(id, json!(info)))?;
+            }
+            Err(error) => {
+                log.error("tls", &error.message, &error.cause, &error.action);
+                reply_error(
+                    &mut stream,
+                    id,
+                    -32051,
+                    &error.message,
+                    &error.cause,
+                    &error.action,
+                )?;
+            }
+        },
         "projects.list" => {
             let report = stack.projects();
             write_frame(&mut stream, &protocol_success(id, json!(report)))?;
@@ -484,7 +500,7 @@ fn session(
                 -32601,
                 "método desconocido",
                 &format!("el método {other} no existe"),
-                "usa status, shutdown, runtimes.*, ports.check, db.*, stack.* o projects.*",
+                "usa status, shutdown, runtimes.*, ports.check, db.*, stack.*, projects.* o tls.ca",
             )?;
         }
     }

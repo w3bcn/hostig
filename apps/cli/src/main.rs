@@ -1,4 +1,7 @@
+mod https;
+
 use std::path::PathBuf;
+
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -59,11 +62,26 @@ enum Commands {
         #[command(subcommand)]
         action: DbCommand,
     },
+    /// HTTPS local: estado de la CA y confiar en ella (solo tu usuario).
+    Https {
+        #[command(subcommand)]
+        action: HttpsCommand,
+    },
     /// Proyectos: cada carpeta de www/ en http://<nombre>.localhost:<puerto>.
     Projects {
         #[command(subcommand)]
         action: ProjectsCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum HttpsCommand {
+    /// CA, huellas, si está confiada y el puerto HTTPS.
+    Status,
+    /// Confía en la CA de Hostig para tu usuario (Windows pide confirmación).
+    Trust,
+    /// Quita la CA de Hostig de los almacenes de tu usuario.
+    Untrust,
 }
 
 #[derive(Subcommand)]
@@ -179,6 +197,7 @@ fn main() {
         Commands::Ports { action } => match action {
             PortsCommand::Check { ports } => ports_check(&ports),
         },
+        Commands::Https { action } => https_command(action),
         Commands::Projects { action } => match action {
             ProjectsCommand::List => projects_list(),
             ProjectsCommand::Create { name, db } => projects_create(&name, db),
@@ -282,6 +301,50 @@ fn stack_stop(without_backup: bool) -> i32 {
         Err(error) => return fail_client(error),
     };
     poll_stack_job(&layout, &started, Duration::from_secs(120))
+}
+
+fn https_command(action: HttpsCommand) -> i32 {
+    let layout = match ensure_supervisor_running() {
+        Ok(layout) => layout,
+        Err(code) => return code,
+    };
+    let ca_value = match Client::call(&layout, "tls.ca", json!({})) {
+        Ok(value) => value,
+        Err(error) => return fail_client(error),
+    };
+    let Some(ca) = https::Ca::from_value(&ca_value) else {
+        return fail(
+            "respuesta de la CA ilegible",
+            "actualiza hostig y hostig-supervisor a la misma versión",
+        );
+    };
+    match action {
+        HttpsCommand::Status => {
+            let https_port = Client::call(&layout, "stack.status", json!({}))
+                .ok()
+                .and_then(|s| s.pointer("/apache/https_port").and_then(Value::as_u64));
+            println!("{}", https::status_json(&ca, https_port));
+            0
+        }
+        HttpsCommand::Trust => {
+            let outcome = https::trust(&ca);
+            println!("{}", json!({ "ok": outcome.ok, "detail": outcome.detail }));
+            if outcome.ok {
+                0
+            } else {
+                1
+            }
+        }
+        HttpsCommand::Untrust => {
+            let outcome = https::untrust(&ca);
+            println!("{}", json!({ "ok": outcome.ok, "detail": outcome.detail }));
+            if outcome.ok {
+                0
+            } else {
+                1
+            }
+        }
+    }
 }
 
 fn projects_list() -> i32 {

@@ -13,9 +13,9 @@ cd "$dest"
 curl -fsSL --retry 4 --retry-delay 10 -o "$name" "$url"
 curl -fsSL --retry 4 --retry-delay 10 -o "$name.sig" "$sig_url"
 echo "$sha  $name" | sha256sum -c -
-# La ASF publica <archivo>.sha256 al lado: tiene que decir lo mismo que el fijado.
+# La ASF y OpenSSL publican <archivo>.sha256 al lado: tiene que decir lo mismo que el fijado.
 case "$url" in
-  https://archive.apache.org/*|https://downloads.apache.org/*)
+  https://archive.apache.org/*|https://downloads.apache.org/*|https://github.com/openssl/openssl/releases/*)
     published=$(curl -fsSL --retry 4 --retry-delay 10 "$url.sha256" | grep -oiE '[0-9a-f]{64}' | head -1 | tr 'A-F' 'a-f')
     [ "$published" = "$sha" ] || { echo "el .sha256 del publicador ($published) no coincide con el fijado ($sha): $name" >&2; exit 1; }
     echo "coincide con el .sha256 del publicador: $name"

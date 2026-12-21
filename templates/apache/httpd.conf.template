@@ -118,3 +118,6 @@ Alias /__hostig/health "{{HEALTH_PHP}}"
 
 # Proyectos (fase 2): un VirtualHost por carpeta de www/, en <nombre>.localhost.
 {{PROJECT_VHOSTS}}
+
+# HTTPS local (fase 2): solo si el runtime trae mod_ssl y hay certificado.
+{{HTTPS}}

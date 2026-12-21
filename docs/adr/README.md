@@ -17,6 +17,7 @@ Cada archivo es una decisión. El mapa de módulos, la estructura del repositori
 | [0011](0011-apagado-del-sistema.md) | Aceptado | Aviso de apagado, cierre de sesión y suspensión. Parada rápida sin volcado. MariaDB no muere si muere el supervisor. |
 | [0012](0012-preflight-mariadb.md) | Aceptado | Preflight del datadir, cuarentena de replicación anómala y plazos de arranque de MariaDB (cuelgue vs recuperación activa). |
 | [0013](0013-proyectos-por-carpeta.md) | Aceptado | Cada carpeta de `www/` es un proyecto en `<nombre>.localhost`, con VirtualHost generado y base opcional. |
+| [0014](0014-https-local.md) | Aceptado | HTTPS local con una CA propia limitada a `*.localhost`, que la persona confía para su usuario, sin administrador. |
 
 
 Las cinco decisiones que estaban abiertas quedan confirmadas al final de la arquitectura. El límite de identidad de Azure Trusted Signing está en el [ADR 0010](0010-distribucion.md).

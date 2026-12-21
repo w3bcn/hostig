@@ -11,6 +11,7 @@ type Proyecto = {
   document_root: string;
   public_dir: boolean;
   url: string | null;
+  https_url: string | null;
   database: string | null;
 };
 
@@ -49,7 +50,13 @@ export async function abrir(target: string): Promise<UiError | null> {
   }
 }
 
-export default function Proyectos({ enMarcha }: { enMarcha: boolean }) {
+export default function Proyectos({
+  enMarcha,
+  confiada,
+}: {
+  enMarcha: boolean;
+  confiada: boolean | null;
+}) {
   const [informe, setInforme] = useState<Informe | null>(null);
   const [nombre, setNombre] = useState("");
   const [conBase, setConBase] = useState(true);
@@ -125,7 +132,7 @@ export default function Proyectos({ enMarcha }: { enMarcha: boolean }) {
               <div className="min-w-0">
                 <p className="font-medium">{p.name}</p>
                 <p className="truncate text-xs text-slate-400">
-                  {p.url ?? "Arranca Hostig para verlo en el navegador"}
+                  {(confiada && p.https_url) || p.url || "Arranca Hostig para verlo en el navegador"}
                   {p.public_dir ? " · sirve public/" : ""}
                   {p.database ? ` · base ${p.database}` : ""}
                 </p>
@@ -134,7 +141,10 @@ export default function Proyectos({ enMarcha }: { enMarcha: boolean }) {
                 <button
                   type="button"
                   disabled={!p.url}
-                  onClick={() => p.url && void abrirConAviso(p.url)}
+                  onClick={() => {
+                    const destino = (confiada && p.https_url) || p.url;
+                    if (destino) void abrirConAviso(destino);
+                  }}
                   className="rounded-md bg-sky-600 px-3 py-1 text-sm text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Abrir web

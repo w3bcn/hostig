@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: herramientas
-        run: dnf install -y bzip2 gnupg2 curl
+        run: dnf install -y bzip2 gnupg2 curl perl-IPC-Cmd perl-Time-Piece perl-FindBin perl-File-Compare perl-File-Copy
       - name: compilar Apache
         run: runtimes/linux/apache/build.sh "$RUNNER_TEMP/apache-work" "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@v4
@@ -58,6 +58,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: apache-linux-x86_64
@@ -85,9 +86,12 @@ jobs:
           }
           apache_v=$(ls apache/*.tar.gz | sed -E 's|.*/httpd-([0-9.]+)-linux.*|\1|')
           php_v=$(ls php/*.tar.gz | sed -E 's|.*/php-([0-9.]+)-linux.*|\1|')
-          publish "runtime-apache-${apache_v}-linux-x86_64-1" "Apache ${apache_v} para Linux x86_64 (build 1)" \
-            "Compilado por el CI de Hostig desde el fuente oficial de la ASF, verificado por SHA-256 y PGP (runtimes/linux/sources.txt). Prefijo reubicable, MPM event, sin mod_ssl. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
+          # Número de build de cada runtime (sube cuando cambia el build y no la versión).
+          apache_b=$(sed -n 's/^release_build=//p' runtimes/linux/apache/build.sh)
+          php_b=$(sed -n 's/^release_build=//p' runtimes/linux/php/build.sh)
+          publish "runtime-apache-${apache_v}-linux-x86_64-${apache_b:-1}" "Apache ${apache_v} para Linux x86_64 (build ${apache_b:-1})" \
+            "Compilado por el CI de Hostig desde el fuente oficial de la ASF, verificado por SHA-256 y PGP (runtimes/linux/sources.txt). Prefijo reubicable, MPM event, mod_ssl con OpenSSL 3.5 estática. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
             apache/*
-          publish "runtime-php-${php_v}-linux-x86_64-1" "PHP ${php_v} para Linux x86_64 (build 1)" \
+          publish "runtime-php-${php_v}-linux-x86_64-${php_b:-1}" "PHP ${php_v} para Linux x86_64 (build ${php_b:-1})" \
             "Compilado por el CI de Hostig con static-php-cli fijado, desde el fuente de php.net verificado (SHA-256 y PGP de un gestor de la release). Estático: php-cgi, php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
             php/*

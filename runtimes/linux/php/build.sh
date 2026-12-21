@@ -17,6 +17,7 @@ out="$(mkdir -p "$2" && cd "$2" && pwd)"
 spc_version=3.0.0
 spc_sha256=13f09880a269adc39a84ee1ebe5f547026004734dbd9535b602f6edcdd0945a1
 php_version=8.4.29
+release_build=1
 php_sha256=f9b561a9990affaf48d0bec376a6b8c15c3324db0eac178b2a90a31bd285db47
 # Gestores de la release de PHP 8.4 (php.net/gpg-keys.php): Saki Takamachi,
 # Eric A Mann y Calvin Buckley. Cualquiera de los tres puede firmar una release.

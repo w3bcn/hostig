@@ -20,6 +20,12 @@ serde_json = "1"
 toml = "0.8"
 uuid = { version = "1", features = ["v4"] }
 iana-time-zone = "0.1"
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
+time = "0.3"
+sha2 = "0.10"
+hex = "0.4"
+sha1 = "0.10"
+base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -34,8 +40,6 @@ windows = { version = "0.61", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-hex = "0.4"
-sha2 = "0.10"
 nix = { version = "0.29", default-features = false, features = ["signal", "process", "user"] }
 
 [dev-dependencies]
@@ -44,5 +48,7 @@ hostig-backup = { path = "../backup" }
 hostig-ipc = { path = "../ipc" }
 hostig-ports = { path = "../ports" }
 hostig-runtimes = { path = "../runtimes" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
 serde_json = "1"
 tempfile = "3"
