@@ -142,7 +142,10 @@ pub fn regenerate_apache_config(
         .map(|p| {
             // Sin barra final: con "/" Apache arma fcgi://host:port//C:/... en Windows.
             // disablereuse: evita reutilizar un socket FastCGI tras el reciclado de php-cgi.
-            format!("    BalancerMember fcgi://127.0.0.1:{p} retry=1 disablereuse=On")
+            // retry=0: un miembro que se está reciclando no queda fuera un segundo
+            // entero; con OPcache las peticiones van rápidas y en ese segundo el
+            // otro miembro también podía reciclarse (503 con todos en error).
+            format!("    BalancerMember fcgi://127.0.0.1:{p} retry=0 disablereuse=On")
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -221,7 +224,7 @@ mod tests {
         let conf = fs::read_to_string(&paths.httpd_conf).unwrap();
         assert!(
             conf.contains("BalancerMember fcgi://127.0.0.1:9000 ")
-                && conf.contains("retry=1")
+                && conf.contains("retry=0")
                 && conf.contains("disablereuse=On"),
             "{conf}"
         );
