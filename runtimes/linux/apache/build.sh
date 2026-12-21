@@ -13,19 +13,20 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mkdir -p "$1" && cd "$1" && pwd)"
 out="$(mkdir -p "$2" && cd "$2" && pwd)"
-version=2.4.71
+version=2.4.72
 release="httpd-${version}-linux-x86_64"
 prefix="$work/stage/$release"
 deps="$work/deps"
 jobs="$(nproc)"
 
 fetch() { "$here/../fetch-verified.sh" "$1" "$work/src"; }
-for f in httpd-${version}.tar.bz2 apr-1.7.6.tar.bz2 apr-util-1.6.6.tar.bz2 pcre2-10.49.tar.bz2 expat-2.11.0.tar.bz2; do
+for f in httpd-${version}.tar.gz apr-1.7.6.tar.bz2 apr-util-1.6.6.tar.bz2 pcre2-10.49.tar.bz2 expat-2.11.0.tar.bz2; do
   fetch "$f"
 done
 
 cd "$work/src"
 for f in *.tar.bz2; do tar -xjf "$f"; done
+for f in *.tar.gz; do tar -xzf "$f"; done
 
 export CFLAGS="-O2 -fPIC"
 # PCRE2 y expat, estáticos y con PIC, en una carpeta aparte (no viajan en el prefijo).
