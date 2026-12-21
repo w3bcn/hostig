@@ -1,0 +1,257 @@
+# Instaladores de Hostig y su prueba instalados.
+# - Windows: instalador NSIS por usuario (sin administrador), en %LOCALAPPDATA%\Hostig.
+# - Linux x64: .deb (Debian/Ubuntu) y .rpm (Fedora), compilados en ubuntu-22.04.
+# Cada instalador se instala en una máquina o contenedor limpio y pasa la prueba de
+# la definición de hecho contra lo instalado (no contra el kit).
+# Con publish=true (workflow_dispatch) publica una pre-release con los instaladores.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publicar la pre-release (etiqueta v<versión de tauri.conf.json>)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "scripts/**"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: hostig-release-windows
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: cli y supervisor (release)
+        run: cargo build --release -p hostig --bins
+      - name: binarios que acompañan a la ventana
+        shell: pwsh
+        run: |
+          $bin = New-Item -ItemType Directory -Force apps/desktop/src-tauri/binaries
+          Copy-Item target/release/hostig.exe "$bin/hostig-x86_64-pc-windows-msvc.exe"
+          Copy-Item target/release/hostig-supervisor.exe "$bin/hostig-supervisor-x86_64-pc-windows-msvc.exe"
+      - name: instalador NSIS
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run tauri -- build --config src-tauri/tauri.release.conf.json --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hostig-windows
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  windows-instalado:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hostig-windows
+          path: instalador
+      - name: instalar en silencio (usuario, sin administrador)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem instalador -Filter *-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Hostig'
+          foreach ($f in 'hostig.exe', 'hostig-supervisor.exe', 'hostig-desktop.exe', 'uninstall.exe') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "falta $f en $dir" }
+          }
+          Get-ChildItem $dir
+          "HOSTIG_DIR=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: dod.ps1 contra lo instalado (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\scripts\sandbox\dod.ps1 -Kit "$env:HOSTIG_DIR" -Ci
+      - name: informe al resumen
+        if: always()
+        shell: pwsh
+        run: |
+          $informe = Get-ChildItem "$env:HOSTIG_DIR/resultados" -Recurse -Filter informe.md -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($informe) { Get-Content $informe.FullName | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dod-windows-instalado
+          path: ${{ env.HOSTIG_DIR }}/resultados
+          if-no-files-found: ignore
+      - name: desinstalar con el supervisor en marcha
+        shell: pwsh
+        run: |
+          $dir = $env:HOSTIG_DIR
+          & "$dir\hostig.exe" supervisor start
+          if ($LASTEXITCODE -ne 0) { throw "no arrancó el supervisor" }
+          Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait
+          # El desinstalador NSIS se copia a TEMP y sigue en segundo plano.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path "$dir\hostig.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path "$dir\hostig.exe") { throw "la desinstalación dejó hostig.exe" }
+          if (Get-Process hostig-supervisor -ErrorAction SilentlyContinue) { throw "el supervisor sigue en marcha tras desinstalar" }
+          Write-Host "desinstalado; supervisor parado"
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: hostig-release-linux
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: dependencias de la ventana
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev rpm
+      - name: cli y supervisor (release)
+        run: cargo build --release -p hostig --bins
+      - name: binarios que acompañan a la ventana
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp target/release/hostig apps/desktop/src-tauri/binaries/hostig-x86_64-unknown-linux-gnu
+          cp target/release/hostig-supervisor apps/desktop/src-tauri/binaries/hostig-supervisor-x86_64-unknown-linux-gnu
+      - name: paquetes .deb y .rpm
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run tauri -- build --config src-tauri/tauri.release.conf.json --bundles deb rpm
+      - name: contenido de los paquetes
+        run: |
+          dpkg-deb -I apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          dpkg-deb -c apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          rpm -qpR apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hostig-linux
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error
+
+  # El .deb instalado con apt en Ubuntu 24.04, con ventana (Xvfb).
+  deb-instalado:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hostig-linux
+          path: paquetes
+      - name: apt install del .deb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./paquetes/deb/*.deb
+          ls -la /usr/bin/hostig /usr/bin/hostig-supervisor /usr/bin/hostig-desktop
+      - name: dod.sh contra lo instalado
+        run: |
+          # dod.sh busca los ejecutables en la carpeta del kit: enlaces a /usr/bin.
+          mkdir kit
+          ln -s /usr/bin/hostig /usr/bin/hostig-supervisor /usr/bin/hostig-desktop kit/
+          cp scripts/linux/dod.sh kit/
+          xvfb-run -a bash kit/dod.sh "$PWD/kit"
+      - name: informe al resumen
+        if: always()
+        run: cat kit/resultados/*/informe.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dod-deb-instalado
+          path: kit/resultados
+      - name: desinstalar
+        run: |
+          sudo apt-get remove -y hostig
+          ! test -e /usr/bin/hostig
+
+  # El .rpm instalado con dnf en un Fedora 41 limpio: dnf trae libxcrypt-compat.
+  rpm-instalado:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: fedora:41
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hostig-linux
+          path: paquetes
+      - name: dnf install del .rpm
+        run: |
+          dnf install -y ca-certificates shadow-utils util-linux findutils gawk ./paquetes/rpm/*.rpm
+          rpm -q libxcrypt-compat
+      - name: dod.sh contra lo instalado (usuario sin root)
+        run: |
+          useradd -m dod
+          mkdir kit
+          ln -s /usr/bin/hostig /usr/bin/hostig-supervisor kit/
+          cp scripts/linux/dod.sh kit/
+          chown -R dod kit
+          su - dod -c "bash $PWD/kit/dod.sh $PWD/kit"
+      - name: informe al resumen
+        if: always()
+        run: cat kit/resultados/*/informe.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dod-rpm-instalado
+          path: kit/resultados
+
+  publicar:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [windows-instalado, deb-instalado, rpm-instalado]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hostig-*
+          path: paquetes
+          merge-multiple: true
+      - name: pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
+          tag="v$version"
+          files=$(find paquetes -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' \))
+          (cd paquetes && find . -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.rpm' \) -exec sha256sum {} + | sed 's| \./.*/| |; s| \./| |') > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ya existe $tag: se sustituyen los instaladores"
+            gh release upload "$tag" $files SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" $files SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --title "Hostig $version (pre-release)" \
+              --notes-file docs/release-notes.md
+          fi
