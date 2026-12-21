@@ -124,14 +124,16 @@ pub fn regenerate_php_ini(paths: &PhpPaths, php_root: &Path, timezone: &str) -> 
 
 /// En Linux y macOS PHP sale de static-php-cli con las extensiones compiladas
 /// dentro: no hay `ext/` ni se cargan módulos, así que sobran `extension_dir` y
-/// las líneas `extension=` (cargarlas daría error al arrancar). En Windows el
+/// las líneas `extension=` y `zend_extension=` (cargarlas daría error al arrancar). En Windows el
 /// texto no cambia.
 #[cfg(unix)]
 fn unix_filter(text: String) -> String {
     text.lines()
         .filter(|line| {
             let l = line.trim_start();
-            !(l.starts_with("extension=") || l.starts_with("extension_dir="))
+            !(l.starts_with("extension=")
+                || l.starts_with("zend_extension=")
+                || l.starts_with("extension_dir="))
         })
         .collect::<Vec<_>>()
         .join("\n")
