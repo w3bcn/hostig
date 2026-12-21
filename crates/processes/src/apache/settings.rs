@@ -4,6 +4,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+/// Windows: ZIP de Apache Lounge. Linux: build del CI; pasa a 2.4.72 cuando se
+/// publique su build (otro PR).
+#[cfg(windows)]
+pub const DEFAULT_APACHE_VERSION: &str = "2.4.72";
+#[cfg(not(windows))]
 pub const DEFAULT_APACHE_VERSION: &str = "2.4.71";
 pub const DEFAULT_HTTP_PORT: u16 = 8080;
 pub const DEFAULT_BACKOFF_SECS: [u64; 5] = [1, 2, 4, 8, 16];

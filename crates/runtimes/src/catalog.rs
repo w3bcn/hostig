@@ -169,12 +169,12 @@ mod tests {
         let catalog = Catalog::embedded().unwrap();
         assert!(catalog.entries.len() >= 3);
         let apache = catalog
-            .find_for("apache", "2.4.71", "windows", "x86_64")
+            .find_for("apache", "2.4.72", "windows", "x86_64")
             .unwrap();
         assert_eq!(apache.normalized_sha256().len(), 64);
         assert!(!apache.urls.is_empty());
         assert!(catalog
-            .find_for("php", "8.4.27", "windows", "x86_64")
+            .find_for("php", "8.4.29", "windows", "x86_64")
             .is_some());
         assert!(catalog
             .find_for("mariadb", "11.4.13", "windows", "x86_64")
