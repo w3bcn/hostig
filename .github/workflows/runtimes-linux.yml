@@ -10,6 +10,11 @@ on:
         description: "Publicar la release (si no, solo artefacto)"
         type: boolean
         default: false
+      componentes:
+        description: "Qué compilar"
+        type: choice
+        options: [todo, apache, php]
+        default: todo
   pull_request:
     paths:
       - "runtimes/linux/**"
@@ -20,6 +25,7 @@ permissions:
 
 jobs:
   apache:
+    if: github.event_name != 'workflow_dispatch' || inputs.componentes != 'php'
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64
     timeout-minutes: 60
@@ -36,6 +42,7 @@ jobs:
           if-no-files-found: error
 
   php:
+    if: github.event_name != 'workflow_dispatch' || inputs.componentes != 'apache'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -52,7 +59,10 @@ jobs:
           if-no-files-found: error
 
   publicar:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    # Publica lo que se haya compilado bien (un componente puede omitirse).
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.publish
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     needs: [apache, php]
     runs-on: ubuntu-24.04
     permissions:
@@ -60,10 +70,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: needs.apache.result == 'success'
         with:
           name: apache-linux-x86_64
           path: apache
       - uses: actions/download-artifact@v4
+        if: needs.php.result == 'success'
         with:
           name: php-linux-x86_64
           path: php
@@ -72,9 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cat apache/*.sha256 php/*.sha256
-          # Una release por runtime y build: si la etiqueta ya existe (otro runtime
-          # cambió), no se toca.
+          cat apache/*.sha256 php/*.sha256 2>/dev/null || true
+          # Una release por runtime y build: si la etiqueta ya existe, no se toca.
           publish() { # etiqueta título notas archivos...
             local tag="$1" title="$2" notes="$3"; shift 3
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -84,14 +95,18 @@ jobs:
             gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$title" --notes "$notes"
           }
-          apache_v=$(ls apache/*.tar.gz | sed -E 's|.*/httpd-([0-9.]+)-linux.*|\1|')
-          php_v=$(ls php/*.tar.gz | sed -E 's|.*/php-([0-9.]+)-linux.*|\1|')
           # Número de build de cada runtime (sube cuando cambia el build y no la versión).
-          apache_b=$(sed -n 's/^release_build=//p' runtimes/linux/apache/build.sh)
-          php_b=$(sed -n 's/^release_build=//p' runtimes/linux/php/build.sh)
-          publish "runtime-apache-${apache_v}-linux-x86_64-${apache_b:-1}" "Apache ${apache_v} para Linux x86_64 (build ${apache_b:-1})" \
-            "Compilado por el CI de Hostig desde el fuente oficial de la ASF, verificado por SHA-256 y PGP (runtimes/linux/sources.txt). Prefijo reubicable, MPM event, mod_ssl con OpenSSL 3.5 estática. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
-            apache/*
-          publish "runtime-php-${php_v}-linux-x86_64-${php_b:-1}" "PHP ${php_v} para Linux x86_64 (build ${php_b:-1})" \
-            "Compilado por el CI de Hostig con static-php-cli fijado, desde el fuente de php.net verificado (SHA-256 y PGP de un gestor de la release). Estático: php-cgi, php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
-            php/*
+          if ls apache/*.tar.gz >/dev/null 2>&1; then
+            apache_v=$(ls apache/*.tar.gz | sed -E 's|.*/httpd-([0-9.]+)-linux.*|\1|')
+            apache_b=$(sed -n 's/^release_build=//p' runtimes/linux/apache/build.sh)
+            publish "runtime-apache-${apache_v}-linux-x86_64-${apache_b:-1}" "Apache ${apache_v} para Linux x86_64 (build ${apache_b:-1})" \
+              "Compilado por el CI de Hostig desde el fuente oficial de la ASF, verificado por SHA-256 y PGP (runtimes/linux/sources.txt). Prefijo reubicable, MPM event, mod_ssl con OpenSSL 3.5 estática. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
+              apache/*
+          fi
+          if ls php/*.tar.gz >/dev/null 2>&1; then
+            php_v=$(ls php/*.tar.gz | sed -E 's|.*/php-([0-9.]+)-linux.*|\1|')
+            php_b=$(sed -n 's/^release_build=//p' runtimes/linux/php/build.sh)
+            publish "runtime-php-${php_v}-linux-x86_64-${php_b:-1}" "PHP ${php_v} para Linux x86_64 (build ${php_b:-1})" \
+              "Compilado por el CI de Hostig con static-php-cli fijado, desde el fuente de php.net verificado (SHA-256 y PGP de un gestor de la release). Estático: php-cgi, php-fpm y php. Licencias y SHA-256 de las fuentes dentro del paquete. No forma parte del instalador: el supervisor lo descarga según catalog/runtimes.toml." \
+              php/*
+          fi
